@@ -9,6 +9,6 @@ window.CONFIG = {
   },
   runners: {
     'opajLUFwQ2fC7XjeEaE00coLrcf2': 'a',
-    'rY2C9MqQosTIYcN15nYVglsh8t93': 'b'
+    '1whSalEqy6WBwgsN0ghKZVy47243': 'b'
   }
 };
