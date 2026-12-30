@@ -1,0 +1,6 @@
+{
+  "name": "marathon-training-calendar",
+  "private": true,
+  "scripts": { "build": "esbuild src/cloud.js --bundle --minify --format=iife --target=safari16 --legal-comments=none --outfile=cloud.js" },
+  "devDependencies": { "esbuild": "^0.28.2", "firebase": "^13.5.1" }
+}

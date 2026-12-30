@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The only two accounts with access. Everything not listed below is closed.
+    function runner() {
+      return request.auth == null ? '' : { 'PASTE-UID-OF-RUNNER-A': 'a', 'PASTE-UID-OF-RUNNER-B': 'b' }.get(request.auth.uid, '');
+    }
+    match /people/{p} {
+      allow read: if runner() in ['a', 'b'];
+      allow write: if p in ['a', 'b'] && runner() == p;
+      match /runs/{run} {
+        allow read: if runner() in ['a', 'b'];
+        allow write: if p in ['a', 'b'] && runner() == p;
+      }
+    }
+    match /together/{day} {
+      allow read, write: if runner() in ['a', 'b'];
+    }
+  }
+}
