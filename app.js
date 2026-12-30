@@ -21,11 +21,16 @@ const Data = {
 };
 
 const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], fourth:0, commute:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
+// Each runner's starting setup. Anything saved in Settings wins over it.
+const SETUP = {
+  a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
+  b: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Manuel", "commute": 0, "gear": {"fast": "", "fastFrom": "", "fastKm": 0, "shoe": "Everyday shoes", "shoeKm": 0, "vest": false, "watch": "Garmin watch"}}
+};
 const S = {people:{}, a:{}, b:{}, together:{}}, got = {};
 let me = store.get('tc-me') === 'b' ? 'b' : 'a', view = 'home', mapView = null, area = 0, won = [], fresh = null, sel = null, ym = 0, showBoth = store.get('tc-both') === '1', dirty = false, busy = false, plan, plans = {};
-const other = () => me === 'a' ? 'b' : 'a', cfg = p => ({...BLANK, ...S.people[p], gear:{...BLANK.gear, ...S.people[p]?.gear}});
+const other = () => me === 'a' ? 'b' : 'a', cfg = p => ({...BLANK, ...SETUP[p], ...S.people[p], name:nameOf(p), gear:{...BLANK.gear, ...SETUP[p].gear, ...S.people[p]?.gear}});
 const ready = () => got.people && got.a && got.b && got.together, can = () => Data.mine === me && ready();
-const nameOf = p => S.people[p]?.name || (p === 'a' ? 'Runner 1' : 'Runner 2');
+const nameOf = p => { const n = S.people[p]?.name; return n && n !== BLANK.name ? n : SETUP[p].name; };   // 'Runner' was only a placeholder
 const COLORS = [['Orange','#f4a768'],['Red','#ec7a6c'],['Yellow','#efcb7a'],['Rose','#eda6ac'],['Plum','#c9a0c4'],['Sand','#dcc7ab'],['Olive','#b9c088'],['Blue','#9dbdd0']];
 const hexOf = p => { const v = S.people[p]?.accent; return COLORS.some(c => c[1] === v) ? v : null; };
 const colorOf = p => hexOf(p) || (p === 'a' ? COLORS[0][1] : COLORS[hexOf('a') === COLORS[1][1] ? 0 : 1][1]);
@@ -54,7 +59,7 @@ const phone = matchMedia('(max-width:860px)');
 let shown = '', soft = false;                            // soft: new data arrived, so leave an unchanged form alone
 function draw() {
   const ae = document.activeElement, was = ae?.id ? '#' + CSS.escape(ae.id) : ['p','v','id','new','who'].filter(k => ae?.dataset?.[k]).map(k => `:not(#next1)[data-${k}="${CSS.escape(ae.dataset[k])}"]`)[0];
-  for (const p of ['a','b']) { try { plans[p] = P.build(cfg(p), S[p], today()); } catch (e) { plans[p] = P.build(BLANK, S[p], today()); } }
+  for (const p of ['a','b']) { try { plans[p] = P.build(cfg(p), S[p], today()); } catch (e) { plans[p] = P.build({...BLANK, ...SETUP[p]}, S[p], today()); } }
   plan = plans[me];
   if (!sel || !dirty && (!String(sel).startsWith('new:') && !find(sel))) sel = (plan.runs.find(r => r.date >= today() && !r.log?.status) || plan.runs.at(-1)).id;
   ym = clampYm(ym || ymOf(today()));
@@ -63,7 +68,6 @@ function draw() {
   $('title').textContent = c.race; 
   $('left').textContent = Math.max(0, P.num(c.date) - today()); $('leftl').textContent = 'days';
   $('cal').hidden = $('low').hidden = view !== 'cal'; $('over').hidden = dis; $('home').hidden = !home; $('settings').hidden = !dis;
-  $('sample').textContent = ready() && !S.people[me] ? (can() ? 'This is an example plan. Enter your own details in Settings, or restore a backup there.' : `${nameOf(me)} hasn’t set up a plan yet.`) : '';
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
   if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel();
@@ -427,7 +431,7 @@ $('settings').addEventListener('submit', async e => {
   e.preventDefault();
   if (!valid(setErrs(), ['name','race','date','target','start','startKm','longest','peak','d0','d1','d2'].map(i => 's-' + i))) return;
   const {v, n, dist, target, days} = setVals();
-  const old = S.people[me] || {}, num0 = i => n(i) > 0 ? n(i) : 0;
+  const old = cfg(me), num0 = i => n(i) > 0 ? n(i) : 0;
   const c = {accent:document.querySelector('[name=accent]:checked')?.value || colorOf(me), name:v('name'), race:v('race'), date:v('date'), dist, target, mode:document.querySelector('[name=mode]:checked').value, start:v('start'), startKm:n('startKm'), longest:n('longest'), peak:n('peak'), days, fourth:+v('fourth'), commute:num0('commute'),
     gear:{shoe:v('shoe'), shoeKm:num0('shoeKm'), fast:v('fast'), fastKm:num0('fastKm'), fastFrom:v('fastFrom'), watch:v('watch'), vest:$('s-vest').checked}};
   if (old.seen && old.target === target) c.seen = old.seen;
@@ -532,7 +536,7 @@ function start(who) {
   const wake = () => { document.body.classList.remove('wait'); clearTimeout(slow); };
   const slow = setTimeout(() => { document.body.classList.remove('wait'); if (!ready()) $('state').textContent = 'No connection. You can look, but not save yet.'; }, 10000);
   Data.open((k, v, sure) => {
-    if (!ready() && !dirty) { sel = null; ym = 0; }          // the first pick was made on the example plan
+    if (!ready() && !dirty) { sel = null; ym = 0; }          // the first pick was made on the starting plan
     S[k] = v; if (sure) got[k] = true;
     if (ready()) { wake(); $('state').textContent = ''; }
     if (!busy) { soft = true; try { draw(); } finally { soft = false; } }
@@ -552,7 +556,7 @@ $('login').addEventListener('submit', async e => {
 $('l-new').onclick = async () => { const m = $('l-mail').value.trim(); if (!m) return lmsg('Enter your email first.'); try { await cloud.reset(m); } catch (x) { if (WRONG[x?.code] && x.code !== 'auth/user-not-found') return lmsg(WRONG[x.code]); } lmsg('If this address has an account, a reset email is on its way.'); };
 // ---- Backup: one runner's settings and runs
 function backup() {
-  const f = new Blob([JSON.stringify({app:'marathon-training', v:1, person:S.people[me] || null, runs:S[me]}, null, 1)], {type:'application/json'}), l = document.createElement('a');
+  const f = new Blob([JSON.stringify({app:'marathon-training', v:1, person:S.people[me] || SETUP[me], runs:S[me]}, null, 1)], {type:'application/json'}), l = document.createElement('a');
   l.href = URL.createObjectURL(f); l.download = `training-backup-${P.iso(today())}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 5000);
 }
 async function restoreFrom(f) {
