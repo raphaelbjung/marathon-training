@@ -28,7 +28,9 @@ const SETUP = {
 };
 const S = {people:{}, a:{}, b:{}, together:{}}, got = {};
 let me = store.get('tc-me') === 'b' ? 'b' : 'a', view = 'home', mapView = null, area = 0, won = [], fresh = null, sel = null, ym = 0, showBoth = store.get('tc-both') === '1', dirty = false, busy = false, plan, plans = {};
-const other = () => me === 'a' ? 'b' : 'a', cfg = p => ({...BLANK, ...SETUP[p], ...S.people[p], name:nameOf(p), gear:{...BLANK.gear, ...SETUP[p].gear, ...S.people[p]?.gear}});
+const other = () => me === 'a' ? 'b' : 'a', cfg = p => { const v = S.people[p] || {}, k = v.setup ? (x => x) : unset; return {...BLANK, ...SETUP[p], ...k(v, BLANK), name:nameOf(p), gear:{...BLANK.gear, ...SETUP[p].gear, ...k(v.gear || {}, BLANK.gear)}}; };
+// Before the setup was built in, the form saved its placeholders too. Those don't count; from now on a save is marked (setup:1) and counts in full.
+const unset = (v, blank) => Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(blank[k])));
 const ready = () => got.people && got.a && got.b && got.together, can = () => Data.mine === me && ready();
 const nameOf = p => { const n = S.people[p]?.name; return n && n !== BLANK.name ? n : SETUP[p].name; };   // 'Runner' was only a placeholder
 const COLORS = [['Orange','#f4a768'],['Red','#ec7a6c'],['Yellow','#efcb7a'],['Rose','#eda6ac'],['Plum','#c9a0c4'],['Sand','#dcc7ab'],['Olive','#b9c088'],['Blue','#9dbdd0']];
@@ -432,7 +434,7 @@ $('settings').addEventListener('submit', async e => {
   if (!valid(setErrs(), ['name','race','date','target','start','startKm','longest','peak','d0','d1','d2'].map(i => 's-' + i))) return;
   const {v, n, dist, target, days} = setVals();
   const old = cfg(me), num0 = i => n(i) > 0 ? n(i) : 0;
-  const c = {accent:document.querySelector('[name=accent]:checked')?.value || colorOf(me), name:v('name'), race:v('race'), date:v('date'), dist, target, mode:document.querySelector('[name=mode]:checked').value, start:v('start'), startKm:n('startKm'), longest:n('longest'), peak:n('peak'), days, fourth:+v('fourth'), commute:num0('commute'),
+  const c = {setup:1, accent:document.querySelector('[name=accent]:checked')?.value || colorOf(me), name:v('name'), race:v('race'), date:v('date'), dist, target, mode:document.querySelector('[name=mode]:checked').value, start:v('start'), startKm:n('startKm'), longest:n('longest'), peak:n('peak'), days, fourth:+v('fourth'), commute:num0('commute'),
     gear:{shoe:v('shoe'), shoeKm:num0('shoeKm'), fast:v('fast'), fastKm:num0('fastKm'), fastFrom:v('fastFrom'), watch:v('watch'), vest:$('s-vest').checked}};
   if (old.seen && old.target === target) c.seen = old.seen;
   await write([personJob(me, c)], 'Saved. Plan updated.');
