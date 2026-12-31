@@ -46,9 +46,11 @@ const Plan = (() => {
     const total = t => sum(tpl[t].map(r => r[0]));
     const ex = c.startKm - total(t0)*k, out = [];
     const vol = [c.startKm], lng = [c.longest];
-    if (w1 > start) for (const [j, km] of [[1, 3], [2, 4]]) {               // days left before the first full week
-      const d = w1 - 7 + c.days[j];
-      if (d >= start) out.push({id:iso(w1 - 7) + '-' + SLOT[j], w:0, t:0, slot:SLOT[j], date:d, km:Math.max(3, Math.round(km*Math.max(1, c.startKm/13*.8))), s:E});
+    // Days left before the first full week: a run on the start date itself, then the usual days, with a day of rest between
+    const lead = w1 > start ? [1, 2].map(j => [j, w1 - 7 + c.days[j], j + 2]).filter(x => x[1] >= start) : [];
+    if (w1 > start && lead[0]?.[1] !== start) lead.splice(0, lead.length, [0, start, 3], ...lead.filter(x => x[1] > start + 1));
+    for (const [j, d, km] of lead) {
+      out.push({id:iso(w1 - 7) + '-' + SLOT[j], w:0, t:0, slot:SLOT[j], date:d, km:Math.max(3, Math.round(km*Math.max(1, c.startKm/13*.8))), s:E});
     }
     for (let i = 1; i <= N; i++) {
       const mon = w1 + 7*(i - 1), t = R - (N - i), hold = t < 1, tt = hold ? ((t - 1) % 4 + 4) % 4 + 1 : t;
@@ -82,7 +84,7 @@ const Plan = (() => {
       used.add(r.date); if (gap < 6 && !r.hold) { r.km = Math.min(r.km, gap < 3 ? 4 : 8); if (isFix(r.s) || isHard(r.s) && r.km < r.s[2] + 2.5) r.s = E; }
       return true;
     });
-    return {runs, N, w1, half, R};
+    return {runs, N, w1, half, R, start};
   }
 
   // Race-time estimate from one all-out test: Riegel's formula, and a cautious end
@@ -197,7 +199,7 @@ const Plan = (() => {
         out.push(r);
       }
       const val = r => r.log?.status === 'skipped' ? 0 : r.log?.status === 'done' ? (r.log.km ?? r.km) : r.km;
-      const ex = extras.filter(x => x.w === w || (w === first && x.w < first));
+      const ex = extras.filter(x => x.date >= base.start && (x.w === w || (w === first && x.w < first)));   // earlier runs are kept, but don't change the plan
       target[w] = sum(rs.map(r => r.km)); actual[w] = sum(rs.map(val)) + sum(ex.map(x => x.km));
       longest[w] = Math.max(0, ...rs.map(val), ...ex.map(x => x.km));
       bw[w] = total; bl[w] = Math.max(0, ...rs.map(r => r.was.km));
@@ -213,9 +215,9 @@ const Plan = (() => {
     const weeks = [];
     for (let w = first; w <= base.N; w++) {
       const rs = out.filter(r => r.w === w);
-      weeks.push({w, t:rs[0]?.t, start:base.w1 + 7*(w-1), target:target[w], phase:w ? phaseOf(rs[0]?.t ?? 1, base.half) : 'Opening days', done:sum(rs.map(kmDone)) + sum(extras.filter(x => x.w === w || (w === first && x.w < first)).map(x => x.km))});
+      weeks.push({w, t:rs[0]?.t, start:base.w1 + 7*(w-1), target:target[w], phase:w ? phaseOf(rs[0]?.t ?? 1, base.half) : 'Opening days', done:sum(rs.map(kmDone)) + sum(extras.filter(x => x.date >= base.start && (x.w === w || (w === first && x.w < first))).map(x => x.km))});
     }
-    return {runs:out, extras, weeks, why:why.sort((a, b) => a.d - b.d), judge:j, now, tests, first, half:base.half, N:base.N,
+    return {from:base.start, runs:out, extras, weeks, why:why.sort((a, b) => a.d - b.d), judge:j, now, tests, first, half:base.half, N:base.N,
       nextTest:out.find(r => r.date >= today && 'CKH'.includes(r.s[0]) && !r.log?.status), open:out.filter(r => r.date < today && !r.log?.status), stats:stats(c, out, extras, ran, today)};
   }
 
@@ -269,8 +271,33 @@ const Plan = (() => {
   function match(plan, date, km) {
     const open = plan.runs.filter(r => !r.log?.status);
     return open.find(r => r.date === date) || open.filter(r => r.date < date && r.date >= date - 3).at(-1) ||
-      open.find(r => r.date === date + 1 && Math.abs(r.km - km) <= r.km*.3) || null;
+      (date >= plan.from && open.find(r => r.date === date + 1 && Math.abs(r.km - km) <= r.km*.3)) || null;
   }
-  return {match, build, original, predict, judge, iso, num, day, dow, mmss, hms, hm, rng, MAR, HALF};
+  // ---- Settings. Kept here because the page and the Garmin job (garmin-sync.mjs) both need them.
+  const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], fourth:0, commute:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
+  // Each runner's starting setup. Anything saved in Settings wins over it.
+  const SETUP = {
+    a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
+    b: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Manuel", "commute": 0, "gear": {"fast": "", "fastFrom": "", "fastKm": 0, "shoe": "Everyday shoes", "shoeKm": 0, "vest": false, "watch": "Garmin watch"}}
+  };
+  // Before the setup was built in, the form saved its placeholders too. Those don't count; from now on a save is marked (setup:1) and counts in full.
+  const unset = (v, blank) => Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(blank[k])));
+  function settings(who, saved) {
+    const v = saved || {}, k = v.setup ? x => x : unset;
+    return {...BLANK, ...SETUP[who], ...k(v, BLANK), name:v.name && v.name !== BLANK.name ? v.name : SETUP[who].name, gear:{...BLANK.gear, ...SETUP[who].gear, ...k(v.gear || {}, BLANK.gear)}};
+  }
+
+  // ---- Runs from Garmin, uploaded or automatic
+  // The same run, even if it comes once as TCX and once as CSV. Two runs on one day (a commute both ways) stay two runs.
+  const same = (l, day, km, sec, imp) => l.imp === imp || l.status === 'done' && l.date === day && (l.src ? Math.abs(l.sec - sec) <= 3 && Math.abs(l.km - km) < .1 : Math.abs(l.km - km) < .3);
+  const isRun = x => x && Number.isFinite(x.date) && x.km > .3 && x.km < 100 && x.sec > 60 && x.sec/x.km > 140;     // leaves out rides and broken recordings
+  // Where a run {date, km, sec, hr, route} is saved, and as what. null = already saved.
+  function place(plan, logs, x) {
+    const km = Math.round(x.km*100)/100, sec = Math.round(x.sec), day = iso(x.date), imp = `${day}-${sec}`;
+    if (Object.values(logs).some(l => same(l, day, km, sec, imp))) return null;
+    const r = match(plan, x.date, km);
+    return {id:r ? r.id : 'x-' + imp, r, log:{status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:day, route:x.route || null, shoe:r?.shoe || 1}};
+  }
+  return {BLANK, SETUP, settings, same, isRun, place, match, build, original, predict, judge, iso, num, day, dow, mmss, hms, hm, rng, MAR, HALF};
 })();
 if (typeof module !== 'undefined') module.exports = Plan;

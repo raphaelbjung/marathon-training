@@ -129,11 +129,18 @@ h1,h2,h3,.n{letter-spacing:-.01em}.b{border-radius:99px;padding-left:18px;paddin
 /* Login */
 #login{max-width:360px;margin:auto;padding:18vh 24px 48px}#login h1{font-size:1.75rem;margin-bottom:22px}#login label{display:block;margin-bottom:14px}#login input{width:100%}#login .act{align-items:center}#l-msg{min-height:1.5em;margin:10px 0 0;color:var(--soft)}body.out>:not(#login){display:none!important}#login[hidden]{display:none}
 @media(display-mode:standalone){#panel{padding-bottom:calc(28px + env(safe-area-inset-bottom))}}
+/* Pages on top, each runner's own views below */
+html{scroll-padding-top:64px}#nav{position:sticky;top:0;z-index:3;background:var(--page);border-bottom:1px solid var(--line);padding:0 max(5vw,20px)}#nav .in{display:flex;align-items:center;gap:28px}#logo{flex:none;height:22px}
+#nav .tabs{flex:1;min-width:0;margin:0;gap:30px;border:0}#nav .tabs .b{display:flex;align-items:center;justify-content:center;min-width:0;min-height:52px;padding:2px 0 0;border-bottom-color:transparent}#nav .tabs .b[aria-current]{color:var(--ink);font-weight:600;border-color:var(--at,var(--ink))}#nav .tabs span{overflow:hidden;text-overflow:ellipsis}#nav .tabs .b:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:10px}
+header.band{padding-top:26px}.top{align-items:center!important}.ttl{min-width:0}.ttl h1{overflow-wrap:anywhere}#race{margin:4px 0 0;font-size:.9375rem;color:var(--soft)}
+.switch{flex:none;display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:99px;background:#292624}.switch button{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;padding:0 16px;display:flex;align-items:center;justify-content:center;border-radius:99px;font-size:.9375rem;font-weight:500;color:var(--soft);}.switch button:hover{color:var(--ink)}.switch [aria-pressed=true]{background:var(--line);color:var(--ink);font-weight:600}.switch button:focus-visible{outline:2px solid var(--ink)}
+@media(max-width:860px){#nav{padding:0 20px}#nav .in{gap:18px}#nav .tabs{gap:8px}#nav .tabs .b{flex:1 1 auto}header.band{padding-top:20px}#settings{padding-top:4px}}
+@media(min-width:360px){#nav .dot{display:inline-block}}@media(max-width:600px){.switch button{padding:0 13px}}@media(max-width:350px){.switch button{padding:0 10px;font-size:.875rem}#nav .in{gap:12px}}
 </style></head><body class="wait">
 <form id="login" hidden novalidate><h1>Marathon training</h1><label>Email<input id="l-mail" type="email" autocomplete="username" autocapitalize="none"></label><label>Password<input id="l-pass" type="password" autocomplete="current-password"></label><div class="act"><button class="b p" id="l-go" type="submit">Sign in</button><button class="link" id="l-new" type="button">Forgot password</button></div><p id="l-msg" role="alert"></p></form>
+<div id="nav"><div class="in"><svg id="logo" viewBox="136 160 752 650" aria-hidden="true" focusable="false"><g fill="#8f8379" stroke="#8f8379" stroke-width="28" stroke-linejoin="round"><path d="M512,792 L512,301 L550,301 C586,446 620,584 698,654 C740,691 802,698 846,704 L870,792 Z"/><path transform="translate(1024,0) scale(-1,1)" d="M512,792 L512,301 L550,301 C586,446 620,584 698,654 C740,691 802,698 846,704 L870,792 Z"/></g><path d="M512,178 L552,286 L556,336 L568,792 L456,792 L468,336 L472,286 Z" fill="#e9dfd4" stroke="#e9dfd4" stroke-width="28" stroke-linejoin="round"/></svg><nav class="tabs" id="tabs" aria-label="Pages"></nav></div></div>
 <header class="band"><div class="in">
-<nav class="tabs" id="tabs" aria-label="Runner and settings"></nav>
-<div id="over"><div class="top"><h1 id="title">Training calendar</h1><div class="keys"><div><b class="n" id="left"></b><span id="leftl"></span></div></div></div>
+<div id="over"><div class="top"><div class="ttl"><h1 id="title">Training calendar</h1><p id="race"></p></div><div class="switch" id="sub" role="group"></div><div class="keys" id="days"><div><b class="n" id="left"></b><span id="leftl"></span></div></div></div>
 </div>
 <p id="state" role="status"></p></div></header>
 <main class="band" id="home" hidden><div class="in">
@@ -170,8 +177,8 @@ h1,h2,h3,.n{letter-spacing:-.01em}.b{border-radius:99px;padding-left:18px;paddin
 <h3>Upload a run, works now</h3>
 <ol><li>On a computer, open the run in Garmin Connect.</li><li>Click the gear icon, then Export to TCX.</li><li>Open that day here and choose Upload Garmin file. A .zip works too.</li></ol>
 <h3>Automatic upload</h3>
-<p class="soon">Not active yet. It is the next step for this app.</p>
-<ol><li>In Garmin Connect on the web, open Personal API Key and choose Create Key. <a href="https://developer.garmin.com/gc-developer-program/personal/personal-api" target="_blank" rel="noopener">Garmin’s guide</a></li><li>Pick an expiry of up to one year, then copy the key. Garmin shows it only once.</li><li>In your own GitHub project, open Settings, Secrets and variables, Actions, then New repository secret.</li><li>Paste the key there. New runs then arrive on their day by themselves.</li><li>Garmin emails you about a week before the key expires. Create a new one and replace it.</li></ol>
-<p class="note">Each runner creates their own key. Treat it like a password: never send it to anyone or paste it into this app.</p></dialog>
+<p class="soon">Once it is set up, new runs arrive by themselves, usually within an hour of syncing your watch.</p>
+<ol><li>In Garmin Connect on the web, open <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Personal API Key</a> and choose Create Key. Garmin shows it only once.</li><li>On GitHub, open this project’s Settings, Secrets and variables, Actions, and save it there as a repository secret.</li><li>Garmin emails you about a week before the key expires. Create a new one and replace the secret.</li></ol>
+<p class="note">Treat the key like a password: never send it to anyone or paste it into this app.</p></dialog>
 <dialog id="party" aria-labelledby="ph"><canvas id="conf" aria-hidden="true"></canvas><div id="pb"></div><div class="act"><button class="b" data-shut="party" id="pall">See all</button><button class="b p" data-shut="party" autofocus>Nice</button></div></dialog>
-<script src="config.js?v=1"></script><script src="cloud.js?v=1"></script><script src="rewards.js?v=1"></script><script src="plan.js?v=1"></script><script src="app.js?v=1"></script></body></html>
+<script src="config.js?v=1"></script><script src="cloud.js?v=1"></script><script src="rewards.js?v=2"></script><script src="plan.js?v=2"></script><script src="app.js?v=2"></script></body></html>

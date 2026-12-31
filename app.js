@@ -20,19 +20,12 @@ const Data = {
   may(path) { const m = path.match(/^people\/(.)/); return !!this.mine && (!m || m[1] === this.mine); }   // the database rules check the same
 };
 
-const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], fourth:0, commute:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
-// Each runner's starting setup. Anything saved in Settings wins over it.
-const SETUP = {
-  a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
-  b: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Manuel", "commute": 0, "gear": {"fast": "", "fastFrom": "", "fastKm": 0, "shoe": "Everyday shoes", "shoeKm": 0, "vest": false, "watch": "Garmin watch"}}
-};
+const {BLANK, SETUP} = P;
 const S = {people:{}, a:{}, b:{}, together:{}}, got = {};
 let me = store.get('tc-me') === 'b' ? 'b' : 'a', view = 'home', mapView = null, area = 0, won = [], fresh = null, sel = null, ym = 0, showBoth = store.get('tc-both') === '1', dirty = false, busy = false, plan, plans = {};
-const other = () => me === 'a' ? 'b' : 'a', cfg = p => { const v = S.people[p] || {}, k = v.setup ? (x => x) : unset; return {...BLANK, ...SETUP[p], ...k(v, BLANK), name:nameOf(p), gear:{...BLANK.gear, ...SETUP[p].gear, ...k(v.gear || {}, BLANK.gear)}}; };
-// Before the setup was built in, the form saved its placeholders too. Those don't count; from now on a save is marked (setup:1) and counts in full.
-const unset = (v, blank) => Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(blank[k])));
+const other = () => me === 'a' ? 'b' : 'a', cfg = p => P.settings(p, S.people[p]);
 const ready = () => got.people && got.a && got.b && got.together, can = () => Data.mine === me && ready();
-const nameOf = p => { const n = S.people[p]?.name; return n && n !== BLANK.name ? n : SETUP[p].name; };   // 'Runner' was only a placeholder
+const nameOf = p => cfg(p).name;
 const COLORS = [['Orange','#f4a768'],['Red','#ec7a6c'],['Yellow','#efcb7a'],['Rose','#eda6ac'],['Plum','#c9a0c4'],['Sand','#dcc7ab'],['Olive','#b9c088'],['Blue','#9dbdd0']];
 const hexOf = p => { const v = S.people[p]?.accent; return COLORS.some(c => c[1] === v) ? v : null; };
 const colorOf = p => hexOf(p) || (p === 'a' ? COLORS[0][1] : COLORS[hexOf('a') === COLORS[1][1] ? 0 : 1][1]);
@@ -44,7 +37,8 @@ function paint(acc) {                                     // one colour gives th
 const ring = w => w === 'both' ? 'linear-gradient(135deg,var(--ca) 50%,var(--cb) 50%)' : `linear-gradient(var(--c${w}),var(--c${w}))`;
 const items = () => [...plan.runs, ...plan.extras.map(x => ({...x, kind:x.log.test ? 'check' : 'easy', title:x.log.test ? 'All-out test' : 'Extra run', notes:[]}))];
 const find = id => items().find(r => r.id === id);
-const lim = () => [ymOf(plan.runs[0].date), ymOf(plan.runs.at(-1).date)], clampYm = v => Math.max(lim()[0], Math.min(lim()[1], v));
+const EARLY = 7, begin = p => p.from - EARLY;             // runs from the week before the start can be saved too
+const lim = () => [ymOf(Math.min(plan.from, today() >= begin(plan) ? today() : plan.from, ...plan.extras.map(x => x.date))), ymOf(plan.runs.at(-1).date)], clampYm = v => Math.max(lim()[0], Math.min(lim()[1], v));
 const isTog = d => !!S.together[P.iso(d)]?.on;
 
 function parseTime(s, km) {
@@ -66,10 +60,13 @@ function draw() {
   if (!sel || !dirty && (!String(sel).startsWith('new:') && !find(sel))) sel = (plan.runs.find(r => r.date >= today() && !r.log?.status) || plan.runs.at(-1)).id;
   ym = clampYm(ym || ymOf(today()));
   const c = cfg(me), dis = view === 'set', home = view === 'home'; paint(home ? '#f8f2eb' : colorOf(me));
-  $('tabs').innerHTML = `<button class="b" data-v="home" aria-pressed="${home}">Together</button>` + ['a','b'].map(p => `<button class="b" data-p="${p}" aria-pressed="${p === me && !home}"><i class="dot" style="--c:var(--c${p})"></i>${esc(nameOf(p))}</button>`).join('') + `<button class="b" data-v="${dis ? 'cal' : 'set'}" style="margin-left:auto">${dis ? 'Calendar' : 'Settings'}</button>`;
-  $('title').textContent = c.race; 
-  $('left').textContent = Math.max(0, P.num(c.date) - today()); $('leftl').textContent = 'days';
-  $('cal').hidden = $('low').hidden = view !== 'cal'; $('over').hidden = dis; $('home').hidden = !home; $('settings').hidden = !dis;
+  const at = home ? 'home' : me, left = Math.max(0, P.num(c.date) - today()), days = left === 1 ? 'day' : 'days';
+  $('tabs').innerHTML = `<button class="b" data-v="home"${home ? ' aria-current="page"' : ''}><span>Together</span></button>` + ['a','b'].map(p => `<button class="b" data-p="${p}" style="--at:var(--c${p})"${at === p ? ' aria-current="page"' : ''}><i class="dot" style="--c:var(--c${p})"></i><span>${esc(nameOf(p))}</span></button>`).join('');
+  $('sub').innerHTML = ['cal','set'].map(v => `<button data-v="${v}" aria-pressed="${view === v}">${v === 'cal' ? 'Calendar' : 'Settings'}</button>`).join('');
+  $('sub').setAttribute('aria-label', nameOf(me)); $('sub').hidden = $('race').hidden = home; $('days').hidden = !home;
+  $('title').textContent = home ? c.race : nameOf(me); $('race').textContent = `${left} ${days} to go`;
+  $('left').textContent = left; $('leftl').textContent = days;
+  $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis;
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
   if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel();
@@ -261,7 +258,7 @@ function drawSettings(c) {
   const f = (id, l, v, a = '') => `<label>${l}<input id="s-${id}" value="${esc(v)}" ${a}></label>`, dec = 'inputmode="decimal"', g = c.gear;
   const opt = (id, l, o, v) => `<label>${l}<select id="s-${id}">${o.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const days = DOW.map((d, i) => [i, d]);
-  $('settings').innerHTML = `<form id="sform" novalidate><h1>${esc(c.name)}’s settings</h1>
+  $('settings').innerHTML = `<form id="sform" novalidate>
 <details class="fs" open><summary>Race and target</summary><fieldset aria-label="Race and target">${f('name', 'Name', c.name, 'maxlength="30"')}${f('race', 'Race', c.race, 'maxlength="60"')}${f('date', 'Race date', c.date, 'type="date"')}${opt('dist', 'Distance', [[42.195,'Marathon'],[21.0975,'Half marathon']], c.dist)}${f('target', 'Target time (3:50:00)', P.hms(c.target))}</fieldset></details>
 <details class="fs" open><summary>Your colour</summary><fieldset aria-label="Your colour"><div class="sw">${COLORS.map(([n, x]) => `<label><input type="radio" name="accent" value="${x}" aria-label="${n}" title="${n}${x === colorOf(other()) ? ', taken' : ''}" ${x === colorOf(me) ? 'checked' : ''} ${x === colorOf(other()) ? 'disabled' : ''}><span style="--c:${x}"></span></label>`).join('')}</div><p class="hint w" style="margin:10px 0 0">Dimmed: taken by ${esc(nameOf(other()))}</p></fieldset></details>
 <details class="fs"><summary>When ahead of target</summary><fieldset aria-label="When you’re ahead of your target"><div class="w">${RADIO.map(([k, t, d]) => `<label class="rad"><input type="radio" name="mode" id="s-mode-${k}" value="${k}" ${c.mode === k ? 'checked' : ''}><span><b>${t}</b>${d}</span></label>`).join('')}</div></fieldset></details>
@@ -341,9 +338,12 @@ phone.addEventListener('change', () => sheet(false));
 $('shade').onclick = shut; addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('sheet')) shut(); });
 $('next1').onclick = e => { const id = e.currentTarget.dataset.id; ym = clampYm(ymOf(find(id).date)); pick(id); };
 $('addrun').onclick = () => pick('new:' + today());
-const go = v => { view = v; dirty = false; draw(); scrollTo(0, 0); };
+const go = v => { view = v; if (v !== 'home') kept[me] = v; dirty = false; draw(); scrollTo(0, 0); };
 
-$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; guard(() => { msg(''); if (b.dataset.v) return go(b.dataset.v); if (view === 'home') view = 'cal'; me = b.dataset.p; store.set('tc-me', me); sel = null; draw(); }); };
+// Each runner's page remembers its own view; tapping the open page again leads back to the calendar.
+const kept = {a:'cal', b:'cal'};
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; guard(() => { msg(''); if (b.dataset.v) return go('home'); const p = b.dataset.p, again = view !== 'home' && p === me; if (p !== me) sel = null; me = p; store.set('tc-me', me); go(again ? 'cal' : kept[p]); }); };
+$('sub').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v && v !== view) guard(() => { msg(''); go(v); }); };
 $('home').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.who) { me = b.dataset.who; store.set('tc-me', me); sel = null; go('cal'); }
@@ -380,7 +380,7 @@ function runErrs() {
   const {km, run, ck, raw, craw, date, sec, check, test} = runVals(), L = run?.s?.[0], E = {}, okKm = km > 0 && km < 100;
   if (!date) E['f-date'] = 'Choose the date you ran.'; else if (P.num(date) > today()) E['f-date'] = 'This date is in the future. Choose the day you ran.';
   else if (run?.plan && Math.abs(P.num(date) - run.plan) > 6) E['f-date'] = 'More than 6 days from the plan. Add it as an extra run instead.';
-  else if (P.num(date) < plan.runs[0].date) E['f-date'] = 'This is before the plan starts.';
+  else if (P.num(date) < begin(plan)) E['f-date'] = 'This is more than a week before the plan starts.';
   if (!okKm) E['f-km'] = 'Enter the distance, like 8.5.'; else if (test && km < 4.9) E['f-km'] = 'A test needs at least 5 km.';
   if (raw && (!sec || okKm && (sec/km < 150 || sec/km > 900))) E['f-time'] = 'Check the time. Write it like 35:10 or 1:11:04.';
   else if (!raw && L === 'H') E['f-time'] = 'Add your time. The plan needs it.'; else if (!raw && test) E['f-time'] = 'A test needs a time.';
@@ -440,7 +440,7 @@ $('settings').addEventListener('submit', async e => {
   await write([personJob(me, c)], 'Saved. Plan updated.');
 });
 
-// ---- Garmin files. The automatic sync can use the same intake() later.
+// ---- Garmin files. The automatic upload is in garmin-sync.mjs and uses the same P.place().
 const numOf = s => { s = String(s ?? '').trim(); return parseFloat(/,\d{1,2}$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')); };
 function csvRows(t) {
   const sep = t.split('\n')[0].split(';').length > t.split('\n')[0].split(',').length ? ';' : ',', rows = [[]]; let q = false, c = '';
@@ -464,17 +464,14 @@ function readFile(name, t) {
   if (cD < 0 || cK < 0 || cS < 0) throw new Error('columns');
   return rows.filter(r => cT < 0 || /run/i.test(r[cT])).map(r => { const m = String(r[cD]).match(/(\d{4})-(\d\d)-(\d\d)/), p = String(r[cS]).split(':').map(x => parseFloat(x.replace(',', '.'))); return m && {date:P.day(+m[1], +m[2], +m[3]), km:(k => k >= 300 ? k/1000 : k)(numOf(r[cK])), sec:p.reduce((s, x) => s*60 + x, 0), hr:numOf(r[cH])}; });
 }
-// The same run, even if it comes once as TCX and once as CSV. Two runs on one day (a commute both ways) stay two runs.
-const same = (l, iso, km, sec, imp) => l.imp === imp || l.status === 'done' && l.date === iso && (l.src ? Math.abs(l.sec - sec) <= 3 && Math.abs(l.km - km) < .1 : Math.abs(l.km - km) < .3);
-const isRun = x => x && Number.isFinite(x.date) && x.km > .3 && x.km < 100 && x.sec > 60 && x.sec/x.km > 140;     // leaves out rides and broken recordings
 async function intake(list) {                             // runs: [{date, km, sec, hr}] for the open profile
-  let added = 0, twice = 0, old = 0, need = 0, last = null; const who = me, start = plan.runs[0].date;   // the tabs may change while this runs
-  for (const x of list.filter(isRun).sort((a, b) => a.date - b.date)) {
+  let added = 0, twice = 0, old = 0, need = 0, last = null; const who = me, start = begin(plan);   // the tabs may change while this runs
+  for (const x of list.filter(P.isRun).sort((a, b) => a.date - b.date)) {
     if (x.date < start || x.date > today()) { old++; continue; }
-    const km = Math.round(x.km*100)/100, sec = Math.round(x.sec), iso = P.iso(x.date), imp = `${iso}-${sec}`;
-    if (Object.values(S[who]).some(l => same(l, iso, km, sec, imp))) { twice++; continue; }
-    const r = P.match(plans[who], x.date, km), id = r ? r.id : 'x-' + imp;
-    if (!await write([runJob(who, id, {status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:iso, route:x.route || null, shoe:r?.shoe || 1})], '')) return 'Some runs didn’t save. Upload the file again; saved runs won’t be added twice.';
+    const at = P.place(plans[who], S[who], x);
+    if (!at) { twice++; continue; }
+    const {id, r} = at;
+    if (!await write([runJob(who, id, at.log)], '')) return 'Some runs didn’t save. Upload the file again; saved runs won’t be added twice.';
     added++; last = id; if (r && 'CK'.includes(r.s[0])) need++;
   }
   if (last && me === who) { sel = last; ym = clampYm(ymOf(find(last).date)); draw(); }
@@ -495,7 +492,7 @@ async function open1(f) {                                 // a plain file, or th
 }
 async function readAll(files) {
   const list = []; let bad = 0;
-  for (const f of files) { try { for (const [n, t] of await open1(f)) list.push(...readFile(n, t).filter(isRun)); } catch { bad++; } }
+  for (const f of files) { try { for (const [n, t] of await open1(f)) list.push(...readFile(n, t).filter(P.isRun)); } catch { bad++; } }
   return {list, bad};
 }
 const BAD = 'That file couldn’t be read. Use Export to TCX, or Export CSV in English, from Garmin Connect on the web.';
@@ -511,7 +508,7 @@ async function uploadOne(files) {
   if (x.date > today()) return umsg('The run in that file is in the future.');
   if (Math.abs(x.date - (r.plan ?? r.date)) > 6) return umsg(`That run is from ${long(x.date)}, more than 6 days from this one. Open the right day and upload it there.`);
   const km = Math.round(x.km*100)/100, sec = Math.round(x.sec), iso = P.iso(x.date), imp = `${iso}-${sec}`;
-  const dup = Object.entries(S[who]).find(([k, l]) => k !== id && same(l, iso, km, sec, imp));
+  const dup = Object.entries(S[who]).find(([k, l]) => k !== id && P.same(l, iso, km, sec, imp));
   if (dup) return umsg(`That run is already saved on ${long(P.num(dup[1].date))}.`);
   const to = r.extra && String(id).startsWith('new:') ? 'x-' + imp : id;
   if (await write([runJob(who, to, {status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:iso, route:x.route || null, shoe:S[who][to]?.shoe || r.shoe || 1})], '')) {
