@@ -1,0 +1,22 @@
+name: Garmin upload
+on:
+  schedule:
+    - cron: '7,37 4-22 * * *'   # twice an hour during the day, in UTC. GitHub may start it later.
+  workflow_dispatch:            # the "Run workflow" button
+permissions:
+  contents: read
+concurrency: garmin
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node garmin-sync.mjs
+        env:
+          TZ: Europe/Amsterdam
+          GARMIN_KEY_A: ${{ secrets.GARMIN_KEY_A }}
+          GARMIN_KEY_B: ${{ secrets.GARMIN_KEY_B }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
