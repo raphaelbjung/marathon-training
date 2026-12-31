@@ -74,3 +74,56 @@ const Route = (() => {
   return {encode, decode, shorten, dist};
 })();
 if (typeof module !== 'undefined') module.exports.Route = Route;
+
+// Heart rate, summed up per run. plan.js uses it to slow down easy runs. Second-by-second values are never saved.
+//   hb  time and distance per 5 bpm, after the first 10 minutes: "135:420:1150,140:…" (bpm:seconds:metres). '-' = the file has no usable heart rate
+//   dr  second half against first half: how many % higher the heart rate was for the same pace
+//   hx  highest average over 30 seconds
+//   hc  the curve: 60 averages over equal parts of the running time
+const Pulse = (() => {
+  const WARM = 600, CUT = 60;
+  // Zones as shares of the maximum. Easy: up to where breathing first gets harder (Sports 2026, 14(1), 29). Race pace: Daniels. Threshold: Olympiatoppen zone 4.
+  // Intervals, checks and races have none: heart rate lags behind there.
+  const ZONE = {E:[0, .8], S:[0, .8], M:[.8, .89], T:[.87, .92]}, HIGH = .3;     // an easy run is too high with more than 30% of its time above the limit
+  function sum(pts) {                                      // pts: [{t seconds, d metres, hr}] in order
+    const S = []; let run = 0, seen = 0;
+    const P = pts.filter(p => Number.isFinite(p.t) && Number.isFinite(p.d));
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i-1], b = P[i], dt = b.t - a.t, m = b.d - a.d;
+      if (!(dt > 0 && dt <= 30) || !(m/dt >= 1.4 && m/dt < 9)) continue;     // pauses, walking and broken recordings
+      run += dt; if (!(a.hr >= 40 && a.hr <= 230 && b.hr >= 40 && b.hr <= 230)) continue;
+      seen += dt; S.push({at:run, dt, m, hr:(a.hr + b.hr)/2});
+    }
+    const use = S.filter(s => s.at > WARM), T = use.reduce((x, s) => x + s.dt, 0);
+    if (T < 600 || seen < .8*run) return {hb:'-'};
+    const bins = {}; for (const s of use) { const k = Math.floor(s.hr/5)*5, q = bins[k] ||= [0, 0]; q[0] += s.dt; q[1] += s.m; }
+    const out = {hb:Object.entries(bins).filter(([, q]) => q[0] >= 5).map(([k, q]) => `${k}:${Math.round(q[0])}:${Math.round(q[1])}`).join(',') || '-'};
+    const c = Array.from({length:CUT}, () => [0, 0]); for (const s of S) { const q = c[Math.min(CUT - 1, Math.floor((s.at - s.dt/2)/run*CUT))]; q[0] += s.dt; q[1] += s.dt*s.hr; }
+    out.hc = c.map(q => q[0] ? Math.round(q[1]/q[0]) : '').join(',');
+    let hx = 0, j = 0, w = 0, h = 0; for (let i = 0; i < S.length; i++) { w += S[i].dt; h += S[i].dt*S[i].hr; while (w - S[j].dt >= 30) { w -= S[j].dt; h -= S[j].dt*S[j].hr; j++; } if (w >= 30 && S[i].at - S[j].at <= 45) hx = Math.max(hx, h/w); }
+    if (hx) out.hx = Math.round(hx);
+    if (T >= 2700) {                                        // needs 45 minutes after the warm-up
+      let t = 0; const H = [[0, 0], [0, 0]]; for (const s of use) { const q = H[t < T/2 ? 0 : 1]; q[0] += s.m; q[1] += s.hr*s.dt; t += s.dt; }
+      out.dr = Math.round((H[0][0]/H[0][1]/(H[1][0]/H[1][1]) - 1)*1000)/10;
+    }
+    return out;
+  }
+  const read = hb => String(hb || '').split(',').map(x => x.split(':').map(Number)).filter(q => q.length === 3 && q.every(Number.isFinite));
+  const zone = (L, max) => ZONE[L] && max ? ZONE[L].map(x => Math.round(x*max)) : null;
+  function split(hb, z) {                                   // seconds below, in and above a zone; the 5 bpm around its edges are divided evenly
+    const o = {below:0, in:0, above:0, all:0}, part = (k, x) => Math.max(0, Math.min(1, (x - k)/5));
+    for (const [k, s] of read(hb)) { const lo = part(k, z[0]), hi = part(k, z[1]); o.below += s*lo; o.in += s*(hi - lo); o.above += s*(1 - hi); o.all += s; }
+    return o;
+  }
+  const over = (hb, max) => { const o = max ? split(hb, zone('E', max)) : {all:0}; return o.all ? o.above/o.all : null; };   // share of an easy run above its limit
+  const high = (l, max) => (over(l.hb, max) ?? 0) > HIGH;
+  function trend(runs) {                                    // easy and long runs: [{ym, hb}]. Pace within the same 10 bpm, for each month with 20 minutes in it
+    const M = {}; for (const r of runs) for (const [k, s, m] of read(r.hb)) { const q = (M[r.ym] ||= {})[k] ||= [0, 0]; q[0] += s; q[1] += m; }
+    const at = (ym, b) => [b, b + 5].reduce((x, k) => { const q = M[ym][k] || [0, 0]; return [x[0] + q[0], x[1] + q[1]]; }, [0, 0]);
+    let best = null;
+    for (let b = 80; b <= 200; b += 5) { const l = Object.keys(M).map(ym => [+ym, ...at(ym, b)]).filter(x => x[1] >= 1200 && x[2] > 0), t = l.reduce((x, q) => x + q[1], 0); if (l.length && (!best || l.length > best.l.length || l.length === best.l.length && t > best.t)) best = {b, l, t}; }
+    return best && {bpm:best.b + 5, months:best.l.sort((x, y) => x[0] - y[0]).map(([ym, s, m]) => ({ym, pace:s/m*1000}))};
+  }
+  return {sum, zone, split, over, high, trend};
+})();
+if (typeof module !== 'undefined') module.exports.Pulse = Pulse;

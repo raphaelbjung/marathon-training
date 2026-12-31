@@ -10,6 +10,7 @@ const Plan = (() => {
   const hm = s => hms(Math.round(s/60)*60).slice(0, 4);
   const rng = (a, b) => mmss(a) + '–' + mmss(b);
   const sum = a => a.reduce((x, y) => x + y, 0);
+  const pulse = () => typeof Pulse !== 'undefined' ? Pulse : require('./rewards.js').Pulse;
   const MAR = 42.195, HALF = 21.0975;
 
   // Template: 33 weeks of [faster, medium, long] runs, each [km, session].
@@ -135,12 +136,16 @@ const Plan = (() => {
     }).filter(Boolean);
     const testAt = d => tests.filter(t => t.d < d).at(-1);
     const round5 = x => Math.round(x/5)*5;
-    function paces(d) {
+    const known = new Map();
+    // An easy run counts as too hard if it felt so, or if heart rate was too high although the pace was right. Too fast a pace is no reason to plan slower ones.
+    const heavy = x => x.l.effort === 'hard' ? 'felt' : pulse().high(x.l, c.hrMax) && x.l.sec && x.l.sec/x.l.km >= paces(x.d).E[0] - paces(x.d).slow - 5 ? 'heart' : '';
+    function paces(d) { if (!known.has(d)) known.set(d, work(d)); return known.get(d); }
+    function work(d) {
       const j = judge(c, testAt(d)), rp = j.train/c.dist;                    // race pace to train at
       const mp = c.dist > 30 ? rp : j.train*Math.pow(MAR/c.dist, 1.06)/MAR;   // marathon equivalent, for the other paces
       const easy = ran.filter(x => x.d < d && 'ES'.includes(x.r.s[0]) && !x.l.test).slice(-3);
-      const slow = easy.filter(x => x.l.effort === 'hard').length >= 2 ? 15 : 0;
-      return {j, rp, slow, E:[round5(mp*1.1315) + slow, round5(mp*1.2383) + slow], M:[rp - 2, rp + 3], T:[round5(mp*.9326), round5(mp*.9632)], I:[round5(mp*.8714), round5(mp*.902)]};
+      const load = easy.map(heavy).filter(Boolean), slow = load.length >= 2 ? 15 : 0, slowBy = !slow ? '' : load.every(x => x === 'heart') ? 'heart rate was too high in two of your last three easy runs' : load.includes('heart') ? 'two of your last three easy runs were too hard, by feel or by heart rate' : 'two of your last three easy runs felt too hard';
+      return {j, rp, slow, slowBy, E:[round5(mp*1.1315) + slow, round5(mp*1.2383) + slow], M:[rp - 2, rp + 3], T:[round5(mp*.9326), round5(mp*.9632)], I:[round5(mp*.8714), round5(mp*.902)]};
     }
     let fastNo = 0;
     const first = base.runs[0]?.w ?? 1;
@@ -195,6 +200,14 @@ const Plan = (() => {
           if (L === 'H' && w > 1 && best4(longest, w) < 14) r.notes.push(`Your longest recent run is ${Math.round(best4(longest, w)*10)/10} km. Take this one easy, or skip it.`);
         }
         r.kind = L === 'R' ? 'race' : 'CKH'.includes(L) ? 'check' : 'TI'.includes(L) ? 'fast' : L === 'M' ? 'mp' : r.slot === 'l' && w ? 'long' : 'easy';
+        if (r.kind === 'long' && r.s[0] === 'E' && !r.log?.status) {
+          const last = ran.filter(x => x.d < r.date && x.r.slot === 'l' && x.r.s[0] === 'E').at(-1);
+          if (last && last.l.dr >= 5 && !out.some(x => x.kind === 'long' && !x.log?.status && x.date > last.d)) {
+            r.ease = `Start at ${mmss(r.p.E[1])}/km, because heart rate climbed ${Math.round(last.l.dr)}% in your last long run.`; r.notes.push(r.ease);
+            say(r.date, 'The next long run starts slower, because heart rate climbed late in the last one.');
+          }
+        }
+        if (r.p.slow && 'ES'.includes(r.s[0]) && !r.log?.status) r.eased = `15 seconds per km slower, because ${r.p.slowBy}.`;
         describe(r, c, base);
         out.push(r);
       }
@@ -210,7 +223,7 @@ const Plan = (() => {
       const a = `Your ${j.test.name} in ${j.test.sec < 3600 ? mmss(j.test.sec) : hms(j.test.sec)} points to ${hm(j.fast)}–${hm(j.safe)}.`;
       say(j.test.d, a + (j.state === 'behind' ? ` That’s behind your target, so faster paces and race pace now follow your current fitness (${rng(...now.M)}/km). Your target stays ${hms(c.target)}.` : j.state === 'on' ? ' That fits your target.' : j.state === 'stretch' ? ' Your target is a stretch, but possible.' : ' You’re ahead of your target.'));
     }
-    if (now.slow) say(9e6, 'Easy pace is 15 seconds per km slower, because two of your last three easy runs felt too hard.');
+    if (now.slow) say(9e6, 'Easy pace is 15 seconds per km slower, because ' + now.slowBy + '.');
     const kmDone = r => r.log?.status === 'done' ? (r.log.km ?? r.km) : 0;
     const weeks = [];
     for (let w = first; w <= base.N; w++) {
@@ -274,7 +287,7 @@ const Plan = (() => {
       (date >= plan.from && open.find(r => r.date === date + 1 && Math.abs(r.km - km) <= r.km*.3)) || null;
   }
   // ---- Settings. Kept here because the page and the Garmin job (garmin-sync.mjs) both need them.
-  const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], fourth:0, commute:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
+  const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], fourth:0, commute:0, hrMax:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
   // Each runner's starting setup. Anything saved in Settings wins over it.
   const SETUP = {
     a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
@@ -296,7 +309,7 @@ const Plan = (() => {
     const km = Math.round(x.km*100)/100, sec = Math.round(x.sec), day = iso(x.date), imp = `${day}-${sec}`;
     if (Object.values(logs).some(l => same(l, day, km, sec, imp))) return null;
     const r = match(plan, x.date, km);
-    return {id:r ? r.id : 'x-' + imp, r, log:{status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:day, route:x.route || null, shoe:r?.shoe || 1}};
+    return {id:r ? r.id : 'x-' + imp, r, log:{status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:day, route:x.route || null, hb:x.hb || null, dr:x.dr ?? null, hx:x.hx || null, hc:x.hc || null, shoe:r?.shoe || 1}};
   }
   return {BLANK, SETUP, settings, same, isRun, place, match, build, original, predict, judge, iso, num, day, dow, mmss, hms, hm, rng, MAR, HALF};
 })();

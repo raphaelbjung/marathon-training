@@ -6,7 +6,7 @@ import { createSign } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const require = createRequire(import.meta.url), P = require('./plan.js'), { Route } = require('./rewards.js');
+const require = createRequire(import.meta.url), P = require('./plan.js'), { Route, Pulse } = require('./rewards.js');
 
 const GARMIN = 'https://personal.connectapi.garmin.com';
 class Stop extends Error { constructor(text, bad) { super(text); this.bad = bad; } }   // bad: someone has to fix something, so the job turns red
@@ -44,10 +44,11 @@ export function unzip(b) {
   }
   return null;
 }
-export function points(f) {                               // positions of all "record" messages (number 20): field 0 latitude, 1 longitude
+// All "record" messages (number 20): field 253 time, 0 latitude, 1 longitude, 5 distance in cm, 3 heart rate
+export function records(f) {
   const out = []; let base = 0;
   while (base + 12 < f.length && f.toString('latin1', base + 8, base + 12) === '.FIT') {
-    let i = base + f[base]; const end = Math.min(f.length, i + f.readUInt32LE(base + 4)), defs = {};
+    let i = base + f[base], clock = 0; const end = Math.min(f.length, i + f.readUInt32LE(base + 4)), defs = {};
     while (i < end) {
       const h = f[i++], short = h & 0x80, type = short ? h >> 5 & 3 : h & 15;
       if (!short && h & 0x40) {
@@ -56,21 +57,26 @@ export function points(f) {                               // positions of all "r
         if (h & 0x20) { const m = f[i++]; for (let k = 0; k < m; k++, i += 3) fields.push([-1, f[i + 1]]); }
         defs[type] = { big, mesg, fields };
       } else {
-        const d = defs[type]; if (!d) throw new Error('fit'); let la, lo;
+        const d = defs[type]; if (!d) throw new Error('fit'); const v = {};
+        if (short) clock += (h & 31) - (clock & 31) + ((h & 31) < (clock & 31) ? 32 : 0);        // short time stamp: only the last 5 bits
         for (const [no, size] of d.fields) {
-          if (d.mesg === 20 && size === 4 && (no === 0 || no === 1)) { const v = d.big ? f.readInt32BE(i) : f.readInt32LE(i); if (v !== 0x7fffffff) no ? lo = v : la = v; }
+          if (size === 4 && (no === 253 || no === 5)) { const x = d.big ? f.readUInt32BE(i) : f.readUInt32LE(i); if (x !== 0xffffffff) v[no] = x; }
+          else if (size === 4 && (no === 0 || no === 1)) { const x = d.big ? f.readInt32BE(i) : f.readInt32LE(i); if (x !== 0x7fffffff) v[no] = x*180/2**31; }
+          else if (size === 1 && no === 3 && f[i] !== 255) v[3] = f[i];
           i += size;
         }
-        if (la !== undefined && lo !== undefined) out.push([la*180/2**31, lo*180/2**31]);
+        if (v[253] !== undefined) clock = v[253];
+        if (d.mesg === 20) out.push({ t:clock || NaN, d:v[5] === undefined ? NaN : v[5]/100, hr:v[3], la:v[0], lo:v[1] });
       }
     }
     base = end + 2;
   }
   return out;
 }
-async function route(get, gid) {                          // null for a treadmill run or a file that can't be read: the run itself still counts
+export const points = f => records(f).filter(p => p.la !== undefined && p.lo !== undefined).map(p => [p.la, p.lo]);
+async function detail(get, gid) {                         // {} for a file that can't be read: the run itself still counts
   const b = Buffer.from(await (await get('/download-service/files/activity/' + gid)).arrayBuffer());
-  try { const f = unzip(b); return f && Route.shorten(points(f)); } catch { console.log('One route could not be read. The run is saved without it.'); return null; }
+  try { const f = unzip(b); return f ? { route:Route.shorten(points(f)), ...Pulse.sum(records(f)) } : { hb:'-' }; } catch { console.log('One run’s file could not be read. The run is saved without route and heart rate.'); return { hb:'-' }; }
 }
 
 // ---- Firestore, through its REST interface
@@ -108,16 +114,21 @@ async function sync(who, key, db) {
   const saved = await db.all(`people/${who}/runs`), logs = Object.fromEntries(Object.entries(saved).map(([id, x]) => [id, x.v]));
   // Runs handled before are remembered, so a run you delete in the app doesn't come back. The page itself can't see this list.
   const done = new Set((await db.get('sync/' + who))?.done || []), from = P.build(cfg, logs, today).from - 7, get = await garmin(key);
-  const found = (await list(get, P.iso(from))).filter(x => x.date >= from && x.date <= today && !done.has(x.gid));
+  const all = (await list(get, P.iso(from))).filter(x => x.date >= from && x.date <= today), found = all.filter(x => !done.has(x.gid));
+  // Runs saved before the app kept heart rate: add it once
+  for (const x of all.filter(x => done.has(x.gid)).slice(-40)) {
+    const day = P.iso(x.date), id = Object.keys(logs).find(k => logs[k].src === 'garmin' && !logs[k].hb && P.same(logs[k], day, Math.round(x.km*100)/100, Math.round(x.sec), `${day}-${Math.round(x.sec)}`));
+    if (id) { const { route, ...heart } = await detail(get, x.gid), v = clean({ ...logs[id], ...heart, route:logs[id].route || route }); await db.set(`people/${who}/runs/${id}`, v, saved[id].t); logs[id] = v; }
+  }
   for (const x of found) {
     if (P.isRun(x) && P.place(P.build(cfg, logs, today), logs, x)) {
-      const { id, log } = P.place(P.build(cfg, logs, today), logs, { ...x, route:await route(get, x.gid) }), v = clean({ ...logs[id], ...log });
+      const { id, log } = P.place(P.build(cfg, logs, today), logs, { ...x, ...await detail(get, x.gid) }), v = clean({ ...logs[id], ...log });
       await db.set(`people/${who}/runs/${id}`, v, saved[id]?.t || null); logs[id] = v;
     }
     else if (P.isRun(x)) {                                // typed in by hand before: keep that entry and add the route
       const day = P.iso(x.date), typed = Object.keys(logs).find(id => logs[id].date === day && !logs[id].src && P.same(logs[id], day, x.km, x.sec, ''));
-      const line = typed && await route(get, x.gid);
-      if (line) { const v = { ...logs[typed], route:line, src:'garmin' }; await db.set(`people/${who}/runs/${typed}`, v, saved[typed].t); logs[typed] = v; }
+      const more = typed && clean(await detail(get, x.gid));
+      if (more) { const v = { ...logs[typed], ...more, src:'garmin' }; await db.set(`people/${who}/runs/${typed}`, v, saved[typed].t); logs[typed] = v; }
     }
     done.add(x.gid); await db.set('sync/' + who, { done:[...done].slice(-400) });
   }
