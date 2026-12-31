@@ -127,10 +127,17 @@ export async function main(env = process.env) {
   if (!jobs.length) throw new Stop('The secret GARMIN_KEY_A is missing.', true);
   if (!(env.FIREBASE_KEY || '').trim()) throw new Stop('The secret FIREBASE_KEY is missing.', true);
   const db = await store(env.FIREBASE_KEY);
-  for (const [who, key] of jobs) await sync(who, key, db);
-  console.log('Done. The calendar is up to date.');
+  // One runner's trouble, such as an expired key, must not hold up the other
+  const failed = [];
+  for (const [who, key] of jobs) try { await sync(who, key, db); } catch (e) { failed.push([who, e]); }
+  if (!failed.length) return console.log('Done. The calendar is up to date.');
+  if (jobs.length > 1) for (const [who] of failed) console.log(`Runner ${who.toUpperCase()} was not updated. The reason is below.`);
+  if (failed.length < jobs.length) console.log('The other runner is up to date.');
+  if (failed.length > 1) say(failed[0][1]);
+  throw failed.at(-1)[1];
 }
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main().catch(e => {
+function say(e) {
   console.log(e instanceof Stop ? e.message : e instanceof TypeError && e.message === 'fetch failed' ? 'No connection. The next run of this job tries again.' : `Something unexpected went wrong (${e.name}).`);
   if (!(e instanceof Stop) ? e.message !== 'fetch failed' : e.bad) process.exitCode = 1;
-});
+}
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main().catch(say);

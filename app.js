@@ -526,6 +526,43 @@ $('settings').addEventListener('change', async e => {
   umsg(bad ? BAD : ''); msg(t); party();
 });
 
+// ---- Refresh button: starts the Garmin job on GitHub now. Its key can only start jobs and sits in the database, which only the two runners can read.
+const REPO = window.CONFIG?.repo || (location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/' + location.pathname.split('/')[1] : '');
+const nap = ms => new Promise(r => setTimeout(r, ms)), uploads = () => ['a','b'].flatMap(w => Object.entries(S[w]).filter(([, l]) => l.src === 'garmin').map(([k]) => w + k));
+const spin = on => { $('sync').setAttribute('aria-busy', on); };
+async function hub(path, body) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/garmin.yml/${path}`, {method:body ? 'POST' : 'GET', cache:'no-store', headers:{Accept:'application/vnd.github+json', Authorization:'Bearer ' + S.together.github.key}, ...(body && {body:JSON.stringify(body)})});
+  if (!r.ok) throw Object.assign(Error('github'), {status:r.status});
+  return body ? null : (await r.json()).workflow_runs?.[0];
+}
+function askKey(t) { $('gkm').textContent = t; $('gkm').hidden = !t; if (!$('gar').open) $('gar').showModal(); $('gkh').scrollIntoView(); $('gk').focus({preventScroll:true}); }
+async function refresh() {
+  if ($('sync').getAttribute('aria-busy') === 'true') return;
+  if (!ready()) return msg('Saved data is still loading. Try again in a moment.');
+  if (!S.together.github?.key) return askKey('');
+  const had = new Set(uploads()); spin(true); msg('Checking Garmin…');
+  try {
+    const last = (await hub('runs?per_page=1'))?.id || 0, end = Date.now() + 240000; let run;
+    await hub('dispatches', {ref:'main'});
+    do { await nap(4000); try { run = await hub('runs?per_page=1'); } catch (e) { if (e.status) throw e; } } while (!(run?.id > last && run.status === 'completed') && Date.now() < end);   // a short loss of connection is fine
+    if (!(run?.id > last && run.status === 'completed')) msg('GitHub is slow right now. New runs will appear by themselves.');
+    else if (run.conclusion !== 'success') msg('The Garmin upload failed. Open Actions on GitHub to see why.');
+    else { await nap(1500); const n = uploads().filter(k => !had.has(k)).length; msg(n ? `${n} new ${n === 1 ? 'run' : 'runs'}.` : 'No new runs.'); party(); }
+  } catch (e) {
+    if ([401, 403, 404].includes(e.status)) { msg(''); askKey(e.status === 401 ? 'This key has expired or is wrong. Create a new one.' : 'This key can’t start the upload. Check the repository and the Actions permission.'); }
+    else msg(e.status ? 'GitHub didn’t accept that. Try again later.' : 'No connection. Try again.');
+  }
+  spin(false);
+}
+$('sync').onclick = refresh;
+$('gkl').href = 'https://github.com/settings/personal-access-tokens/new?name=Marathon+app+refresh&description=Starts+the+Garmin+upload&expires_in=365&actions=write' + (REPO && '&target_name=' + REPO.split('/')[0]);
+$('gkf').onsubmit = async e => {
+  e.preventDefault(); const key = $('gk').value.trim();
+  if (!/^github_pat_\w{20,}$/.test(key)) return askKey('A GitHub key starts with github_pat_. Copy the whole key.');
+  if (dirty) return askKey('Close this and save your other changes first.');
+  $('gk').value = ''; if (await write([['together/github', {key}, x => { S.together.github = x; }]], '')) { $('gar').close(); refresh(); } else askKey($('msg').textContent);
+};
+
 // ---- Start, and keep typed text when a new version loads
 function start(who) {
   Data.mine = who; if (!store.get('tc-me')) me = who;
