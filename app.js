@@ -66,7 +66,7 @@ function draw() {
   $('sub').setAttribute('aria-label', nameOf(me)); $('sub').hidden = $('race').hidden = home; $('days').hidden = !home;
   $('title').textContent = home ? c.race : nameOf(me); $('race').textContent = `${left} ${days} to go`;
   $('left').textContent = left; $('leftl').textContent = days;
-  $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis; $('rday').hidden = view !== 'race'; if (view === 'race') raced ? drawRace(raced) : $('rday').replaceChildren();
+  $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis; $('rday').hidden = view !== 'race'; if (view !== 'race' || !raced) zoomOut(); if (view === 'race') $('big').open ? stale = true : raced ? drawRace(raced) : $('rday').replaceChildren();
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawEasy(); drawTrend(); drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
   if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel();
@@ -322,10 +322,11 @@ $('panel').addEventListener('click', e => { if (e.target.dataset.race) guard(() 
 let spotKm = 0;
 function routeBox(k, B, cl) {
   const C = Race.course(), A = Race.along(k, B), W = 1000, H = 100, top = Math.max(...C.high) + 4, hx = km => km/B.dist*W, hy = m => H - m/top*H, prof = (a, b) => { const o = []; for (let x = a; x < b; x += .2) o.push(x); o.push(b); return o.map(x => `${hx(x).toFixed(1)},${hy(Race.height(x)).toFixed(1)}`).join('L'); };
-  const dot = a => { const [x, y] = Race.spot(a.km); return `<circle class="${a.k}" cx="${Math.round(x)}" cy="${Math.round(y)}" r="${a.k === 'gel' ? 12 : 9}"/>`; };
-  const num = [5, 10, 15, 20, 25, 30, 35, 40].map(n => { const [x, y] = Race.spot(n), [u, v] = Race.spot(n - .3), [p, q] = Race.spot(n + .3), l = Math.hypot(p - u, q - v) || 1, s = [5, 20, 35].includes(n) ? -1 : 1; return `<text x="${Math.round(x + (v - q)/l*34*s)}" y="${Math.round(y + (p - u)/l*34*s + 10)}">${n}</text>`; }).join('');
-  return `<section id="way2"><h2>The route</h2><p class="old">${k.note}</p><svg class="map" viewBox="0 0 ${C.w} ${C.h}" role="img" aria-label="Map of the course"><path class="land" d="${C.land}"/><path class="road" d="${Race.line(0, B.dist)}"/><path class="run" id="ahead" d=""/>${k.climbs.map(([a, b]) => `<path class="up" d="${Race.line(a, b)}"/>`).join('')}<path class="was" id="behind" d=""/>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(dot).join('')}${num}${[[0, 'Start', 40, 58], [B.dist, 'Finish', -70, -6]].map(([n, t, dx, dy]) => { const [x, y] = Race.spot(n); return `<text x="${Math.round(x + dx)}" y="${Math.round(y + dy)}">${t}</text>`; }).join('')}${k.marks.map(([n, x, y, u, v, w, on]) => `<g class="mk${on ? ' on' : ''}" data-mk="${n}">${n === 'Hallgrímskirkja' ? `<path d="M${x - 15},${y + 16}C${x - 6},${y + 10} ${x - 4},${y - 4} ${x},${y - 22}C${x + 4},${y - 4} ${x + 6},${y + 10} ${x + 15},${y + 16}Z"/>` : `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" transform="rotate(45 ${x} ${y})"/>`}<text x="${u}" y="${v}" style="text-anchor:${w}">${n}</text></g>`).join('')}<circle class="me" id="me2" r="17"/></svg>
-<div class="prof"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="hill" d="M0,${H}L${prof(0, B.dist)}L${W},${H}Z"/>${k.climbs.map(([a, b]) => `<path class="up" d="M${hx(a)},${H}L${prof(a, b)}L${hx(b)},${H}Z"/>`).join('')}</svg>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(a => `<i class="${a.k}" style="left:${a.km/B.dist*100}%"></i>`).join('')}<em id="here"></em><input type="range" id="along" min="0" max="${B.dist}" step="0.1" value="${spotKm}" aria-label="Position on the course"></div>
+  const pin = (x, y, t, c = '') => `<g class="pin${c}" data-at="${Math.round(x)} ${Math.round(y)}">${t}</g>`;
+  const dot = a => { const [x, y] = Race.spot(a.km); return pin(x, y, `<circle class="${a.k}" cx="${Math.round(x)}" cy="${Math.round(y)}" r="${a.k === 'gel' ? 12 : 9}"/>`); };
+  const num = [5, 10, 15, 20, 25, 30, 35, 40].map(n => { const [x, y] = Race.spot(n), [u, v] = Race.spot(n - .3), [p, q] = Race.spot(n + .3), l = Math.hypot(p - u, q - v) || 1, s = [5, 20, 35].includes(n) ? -1 : 1; return pin(x, y, `<text x="${Math.round(x + (v - q)/l*34*s)}" y="${Math.round(y + (p - u)/l*34*s + 10)}">${n}</text>`); }).join('');
+  return `<section id="way2"><h2>The route</h2><p class="old">${k.note}</p><div class="mapbox"><svg class="map" viewBox="0 0 ${C.w} ${C.h}" role="img" aria-label="Map of the course"><path class="land" d="${C.land}"/><path class="road" d="${Race.line(0, B.dist)}"/><path class="run" id="ahead" d=""/>${k.climbs.map(([a, b]) => `<path class="up" d="${Race.line(a, b)}"/>`).join('')}<path class="was" id="behind" d=""/>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(dot).join('')}${num}${[[0, 'Start', 40, 58], [B.dist, 'Finish', -70, -6]].map(([n, t, dx, dy]) => { const [x, y] = Race.spot(n); return pin(x, y, `<text x="${Math.round(x + dx)}" y="${Math.round(y + dy)}">${t}</text>`); }).join('')}${k.marks.map(([n, x, y, u, v, w, on]) => `<g class="pin mk${on ? ' on' : ''}" data-at="${x} ${y}" data-mk="${n}">${n === 'Hallgrímskirkja' ? `<path d="M${x - 15},${y + 16}C${x - 6},${y + 10} ${x - 4},${y - 4} ${x},${y - 22}C${x + 4},${y - 4} ${x + 6},${y + 10} ${x + 15},${y + 16}Z"/>` : `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" transform="rotate(45 ${x} ${y})"/>`}<text x="${u}" y="${v}" style="text-anchor:${w}">${n}</text></g>`).join('')}<g class="pin" id="me2"><circle class="me" r="17"/></g></svg><button type="button" class="b grow" id="grow" aria-label="Enlarge the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>
+<div class="prof"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="hill" d="M0,${H}L${prof(0, B.dist)}L${W},${H}Z"/>${k.climbs.map(([a, b]) => `<path class="up" d="M${hx(a)},${H}L${prof(a, b)}L${hx(b)},${H}Z"/>`).join('')}</svg>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(a => `<i class="${a.k}" style="left:${a.km/B.dist*100}%"></i>`).join('')}<em id="here"></em><b class="grip" id="grip"></b><input type="range" id="along" min="0" max="${B.dist}" step="0.1" value="${spotKm}" aria-label="Position on the course"></div>
 <div class="leg2"><span class="gel">Gel</span><span class="aid">Water, about</span><span class="up">Climb</span><span class="see">Landmark</span></div>
 <div class="now2" aria-live="off"><div class="fig"><b class="n" id="n-km"></b><b class="n t" id="n-left"></b></div><p class="pace" id="n-time"></p><p id="n-do"></p></div></section>
 <section><details class="fs"><summary>Point by point</summary><ol class="pts">${A.map(a => `<li><button type="button" class="${a.k}" data-km="${a.km}"><span class="n">${a.km > 42 ? '42.2' : a.km === 21.0975 ? '21.1' : kmf(a.km)}</span><span><b>${a.t}</b>${a.x ? `<small>${a.x}</small>` : ''}</span><span class="tm">${P.hms(B.at(a.km))}<small>${kmf(Math.max(0, B.dist - a.km))} km left</small></span></button></li>`).join('')}</ol></details>`;
@@ -333,13 +334,54 @@ function routeBox(k, B, cl) {
 function here() {
   const r = plan.runs.find(r => r.s[0] === 'R'), {k, B, start} = raceDay(r); if (!k || !$('along')) return;
   const km = spotKm, [x, y] = Race.spot(km), A = Race.along(k, B), last = A.filter(a => a.k === 'pt' && a.km <= km + .05).at(-1), next = A.find(a => a.km > km + .05 && a.k !== 'see'), see = A.find(a => a.k === 'see' && a.km > km - .15 && a.km < km + 1.5), t = B.at(km);
-  $('me2').setAttribute('cx', x); $('me2').setAttribute('cy', y); $('behind').setAttribute('d', km > .05 ? Race.line(0, km) : ''); $('ahead').setAttribute('d', km < B.dist - .05 ? Race.line(km, B.dist) : '');
+  $('me2').dataset.at = `${x} ${y}`; $('me2').firstChild.setAttribute('cx', x); $('me2').firstChild.setAttribute('cy', y); $('behind').setAttribute('d', km > .05 ? Race.line(0, km) : ''); $('ahead').setAttribute('d', km < B.dist - .05 ? Race.line(km, B.dist) : '');
   $('here').style.left = km/B.dist*100 + '%'; $('along').value = km; $('n-km').textContent = `Km ${km.toFixed(1)}`; $('n-left').textContent = `${Math.max(0, B.dist - km).toFixed(1)} km left`;
   $('n-time').textContent = `${P.hms(t)}, at ${Race.clock(start + t/60)}. ${Math.round(Race.height(km))} m high`; $('along').setAttribute('aria-valuetext', `Km ${km.toFixed(1)}, ${last.t}`);
   $('n-do').innerHTML = `<strong>${last.t}.</strong> ${last.x || ''}${next ? `<br>Next: ${next.t[0].toLowerCase() + next.t.slice(1)} in ${Math.max(.1, next.km - km).toFixed(1)} km` : ''}${see ? `<br>Look for ${see.t}: ${see.x[0].toLowerCase() + see.x.slice(1)}` : ''}`;
   document.querySelectorAll('.mk').forEach(g => { const on = see?.t === g.dataset.mk; g.classList.toggle('now', on); });
+  if ($('big').open) { eye.x = x; eye.y = y; frame(); }
 }
-$('rday').addEventListener('input', e => { if (e.target.id === 'along') { spotKm = +e.target.value; here(); } });
+document.addEventListener('input', e => { if (e.target.id === 'along') { spotKm = +e.target.value; here(); } });
+// The profile answers anywhere, not only on its handle. A vertical swipe still scrolls the page: the browser then cancels the touch and the old place comes back.
+let held = null;
+const slide = e => { const q = $('along').parentNode.getBoundingClientRect(), a = $('along'); spotKm = Math.round(Math.max(0, Math.min(1, (e.clientX - q.left)/q.width))*a.max*10)/10; if (spotKm > a.max - .15) spotKm = +a.max; here(); };
+document.addEventListener('pointerdown', e => { if (e.target.id !== 'grip' || !e.isPrimary || e.button) return; held = {id:e.pointerId, km:spotKm}; e.target.setPointerCapture(e.pointerId); slide(e); });
+document.addEventListener('pointermove', e => { if (held?.id === e.pointerId) slide(e); });
+document.addEventListener('pointerup', e => { if (held?.id === e.pointerId) held = null; });
+document.addEventListener('pointercancel', e => { if (held?.id === e.pointerId) { spotKm = held.km; held = null; if ($('along')) here(); } });
+// Large map: the same map, profile and text move into a full-screen dialog and back. eye = middle of the view and its width, in map units.
+let stale = false, home2 = []; const eye = {x:500, y:286, w:430}, fingers = new Map();
+function frame() {
+  const m = $('big').querySelector('.map'), C = Race.course(); if (!m) return; const q = m.getBoundingClientRect(); if (!q.width || !q.height) return;
+  eye.w = Math.max(130, Math.min(eye.w, C.w, C.h*q.width/q.height)); const h = eye.w*q.height/q.width, u = eye.w/q.width, f = Math.min(1, u*.54);
+  eye.x = Math.max(eye.w/2, Math.min(C.w - eye.w/2, eye.x)); eye.y = Math.max(h/2, Math.min(C.h - h/2, eye.y));
+  m.setAttribute('viewBox', `${eye.x - eye.w/2} ${eye.y - h/2} ${eye.w} ${h}`); m.style.setProperty('--f', f);
+  m.querySelectorAll('.pin').forEach(g => { const [x, y] = g.dataset.at.split(' '); g.setAttribute('transform', `translate(${x} ${y}) scale(${f}) translate(${-x} ${-y})`); });
+}
+function zoomIn() {
+  if ($('big').open) return; home2 = ['.mapbox', '.prof', '.now2'].map(c => { const n = $('way2').querySelector(c), mark = document.createComment(''); n.replaceWith(mark); $('big').append(n); return [n, mark]; });
+  eye.w = 1e4; $('big').showModal(); here(); try { history.pushState({map:1}, ''); } catch {}
+}
+function zoomOut() { if ($('big').open) $('big').close(); }
+$('big').addEventListener('close', () => {
+  fingers.clear(); held = null; const m = $('big').querySelector('.map'), C = Race.course(); m.setAttribute('viewBox', `0 0 ${C.w} ${C.h}`); m.style.removeProperty('--f'); m.querySelectorAll('.pin').forEach(g => g.removeAttribute('transform'));
+  home2.forEach(([n, mark]) => mark.replaceWith(n)); home2 = []; try { if (history.state?.map) history.back(); } catch {}
+  if (stale) { stale = false; draw(); }
+});
+addEventListener('popstate', zoomOut); addEventListener('resize', () => { if ($('big').open) frame(); });
+const zoom = (k, px, py) => { const q = $('big').querySelector('.map').getBoundingClientRect(), dx = px === undefined ? 0 : px - q.left - q.width/2, dy = py === undefined ? 0 : py - q.top - q.height/2, u = eye.w/q.width, x = eye.x + dx*u, y = eye.y + dy*u; eye.w *= k; frame(); const v = eye.w/q.width; eye.x = x - dx*v; eye.y = y - dy*v; frame(); };
+$('big').addEventListener('click', e => { const b = e.target.closest('[data-zoom]'); if (b) zoom(+b.dataset.zoom); });
+$('big').addEventListener('pointerdown', e => { if (e.target.closest('.map')) { fingers.set(e.pointerId, [e.clientX, e.clientY]); e.target.closest('.map').setPointerCapture(e.pointerId); } });
+$('big').addEventListener('pointermove', e => {
+  const a = fingers.get(e.pointerId); if (!a) return; const b = [e.clientX, e.clientY], o = [...fingers].find(([id]) => id !== e.pointerId)?.[1], u = eye.w/$('big').querySelector('.map').getBoundingClientRect().width; fingers.set(e.pointerId, b);
+  if (o) { const was = Math.hypot(a[0] - o[0], a[1] - o[1]), now = Math.hypot(b[0] - o[0], b[1] - o[1]); eye.x -= (b[0] - a[0])/2*u; eye.y -= (b[1] - a[1])/2*u; if (was > 10 && now > 10) return zoom(was/now, (b[0] + o[0])/2, (b[1] + o[1])/2); }
+  else { eye.x -= (b[0] - a[0])*u; eye.y -= (b[1] - a[1])*u; }
+  frame();
+});
+['pointerup', 'pointercancel'].forEach(t => $('big').addEventListener(t, e => fingers.delete(e.pointerId)));
+$('big').addEventListener('dblclick', e => { if (e.target.closest('.map')) zoom(.5, e.clientX, e.clientY); });
+$('big').addEventListener('wheel', e => { if (e.target.closest('.map')) { e.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY))*.005), e.clientX, e.clientY); } }, {passive:false});
+$('rday').addEventListener('click', e => { if (e.target.closest('.mapbox')) zoomIn(); });
 $('rday').addEventListener('click', e => { const b = e.target.closest('[data-km]'); if (b) { spotKm = +b.dataset.km; here(); $('way2').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); } });
 function picture() {                                      // splits and gels as a phone wallpaper; the top third stays free for the clock
   const {c, k, B, T, start} = raceDay(plan.runs.find(r => r.s[0] === 'R')), v = document.createElement('canvas'), x = v.getContext('2d'); v.width = 1170; v.height = 2532;
