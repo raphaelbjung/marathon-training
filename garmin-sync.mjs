@@ -76,7 +76,7 @@ export function records(f) {
 export const points = f => records(f).filter(p => p.la !== undefined && p.lo !== undefined).map(p => [p.la, p.lo]);
 async function detail(get, gid) {                         // {} for a file that can't be read: the run itself still counts
   const b = Buffer.from(await (await get('/download-service/files/activity/' + gid)).arrayBuffer());
-  try { const f = unzip(b); return f ? { route:Route.shorten(points(f)), ...Pulse.sum(records(f)) } : { hb:'-' }; } catch { console.log('One run’s file could not be read. The run is saved without route and heart rate.'); return { hb:'-' }; }
+  try { const f = unzip(b); return f ? { route:Route.shorten(points(f)), ...Pulse.sum(records(f)) } : { hb:'-', ks:'-' }; } catch { console.log('One run’s file could not be read. The run is saved without route and heart rate.'); return { hb:'-', ks:'-' }; }
 }
 
 // ---- Firestore, through its REST interface
@@ -115,9 +115,9 @@ async function sync(who, key, db) {
   // Runs handled before are remembered, so a run you delete in the app doesn't come back. The page itself can't see this list.
   const done = new Set((await db.get('sync/' + who))?.done || []), from = P.build(cfg, logs, today).from - 7, get = await garmin(key);
   const all = (await list(get, P.iso(from))).filter(x => x.date >= from && x.date <= today), found = all.filter(x => !done.has(x.gid));
-  // Runs saved before the app kept heart rate: add it once
+  // Runs saved before the app kept heart rate or the pace of each kilometre: add them once
   for (const x of all.filter(x => done.has(x.gid)).slice(-40)) {
-    const day = P.iso(x.date), id = Object.keys(logs).find(k => logs[k].src === 'garmin' && !logs[k].hb && P.same(logs[k], day, Math.round(x.km*100)/100, Math.round(x.sec), `${day}-${Math.round(x.sec)}`));
+    const day = P.iso(x.date), id = Object.keys(logs).find(k => logs[k].src === 'garmin' && !(logs[k].hb && logs[k].ks) && P.same(logs[k], day, Math.round(x.km*100)/100, Math.round(x.sec), `${day}-${Math.round(x.sec)}`));
     if (id) { const { route, ...heart } = await detail(get, x.gid), v = clean({ ...logs[id], ...heart, route:logs[id].route || route }); await db.set(`people/${who}/runs/${id}`, v, saved[id].t); logs[id] = v; }
   }
   for (const x of found) {

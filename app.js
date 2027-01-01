@@ -59,14 +59,14 @@ function draw() {
   plan = plans[me];
   if (!sel || !dirty && (!String(sel).startsWith('new:') && !find(sel))) sel = (plan.runs.find(r => r.date >= today() && !r.log?.status) || plan.runs.at(-1)).id;
   ym = clampYm(ym || ymOf(today()));
-  const c = cfg(me), dis = view === 'set', home = view === 'home'; paint(home ? '#f8f2eb' : colorOf(me));
+  const c = cfg(me), dis = view === 'set', raced = plan.runs.find(r => r.s[0] === 'R'), soon = raced && !raced.log?.status && raced.date >= today(), home = view === 'home'; paint(home ? '#f8f2eb' : colorOf(me));
   const at = home ? 'home' : me, left = Math.max(0, P.num(c.date) - today()), days = left === 1 ? 'day' : 'days';
   $('tabs').innerHTML = `<button class="b" data-v="home"${home ? ' aria-current="page"' : ''}><span>Together</span></button>` + ['a','b'].map(p => `<button class="b" data-p="${p}" style="--at:var(--c${p})"${at === p ? ' aria-current="page"' : ''}><i class="dot" style="--c:var(--c${p})"></i><span>${esc(nameOf(p))}</span></button>`).join('');
-  $('sub').innerHTML = ['cal','set'].map(v => `<button data-v="${v}" aria-pressed="${view === v}">${v === 'cal' ? 'Calendar' : 'Settings'}</button>`).join('');
+  $('sub').innerHTML = ['cal', ...(soon || view === 'race' ? ['race'] : []), 'set'].map(v => `<button data-v="${v}" aria-pressed="${view === v}">${{cal:'Training', race:'Race', set:'Settings'}[v]}</button>`).join('');
   $('sub').setAttribute('aria-label', nameOf(me)); $('sub').hidden = $('race').hidden = home; $('days').hidden = !home;
   $('title').textContent = home ? c.race : nameOf(me); $('race').textContent = `${left} ${days} to go`;
   $('left').textContent = left; $('leftl').textContent = days;
-  $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis;
+  $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis; $('rday').hidden = view !== 'race'; if (view === 'race') raced ? drawRace(raced) : $('rday').replaceChildren();
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawEasy(); drawTrend(); drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
   if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel();
@@ -257,6 +257,101 @@ function curve(l, z) {                                    // cream inside the zo
   return `<div class="cv"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="cu"><rect width="100" height="${t}"/></clipPath><clipPath id="ci"><rect y="${t}" width="100" height="${b - t}"/></clipPath><clipPath id="cd"><rect y="${b}" width="100" height="${100 - b}"/></clipPath></defs>
 ${z ? `<rect class="z" y="${t}" width="100" height="${b - t}"/><path class="up" clip-path="url(#cu)" d="${line}L100,100L0,100Z"/>` : ''}<path clip-path="url(#ci)" d="${line}"/>${z ? `<path class="hot" clip-path="url(#cu)" d="${line}"/><path class="dim" clip-path="url(#cd)" d="${line}"/>` : ''}</svg>${z ? tag(z[1], t) + (z[0] ? tag(z[0], b) : '') : tag(Math.max(...Y), at(Math.max(...Y)))}</div><div class="cap"><span>Start</span><span>${l.hr ? `average ${+l.hr} bpm` : ''}</span><span>${l.sec ? dur(l.sec) : 'End'}</span></div>`;
 }
+function goals(r, B) {                                   // the target pace of each kilometre: [fastest, slowest], or null where it can't be known
+  const L = r.extra || r.log.test ? '' : r.s[0], mid = (r.p?.E[0] + r.p?.E[1])/2; let km = 0; const five = x => [x - 5, x + 5];
+  return B.map(q => { const at = km + .5; km += q.m/1000;
+    if (L === 'E' || L === 'S') return r.p.E;
+    if (L === 'T' || L === 'M') { const f = r.p[L]; return q.v <= f[1] + 10 ? f : q.v >= r.p.E[0] - 10 ? r.p.E : null; }   // a kilometre that is part fast, part easy has no single target
+    if (L === 'C' || L === 'K') return at < 2 ? r.p.E : five((r.secs - 2*mid)/(L === 'K' ? 10 : 5));
+    if (L === 'H') return five(r.secs/r.km);
+    if (L === 'R') return five(r.p.rp + (at < 5 ? 5 : 0));
+    return null; });
+}
+function laps(r) {                                       // one step per kilometre, as wide as it took, so it lines up with the heart rate curve above. Grey: target
+  const B = Pulse.laps(r.log.ks); if (r.log.status !== 'done' || B.length < 2) return '';
+  const G = goals(r, B), L = r.extra ? 'E' : r.s[0], race = 'CKHR'.includes(L), e = 'EHR'.includes(L) && Pulse.even(r.log.ks), all = [...B.map(q => q.v), ...G.flatMap(g => g || [])].map(v => 1/v);
+  const mid = [...all].sort((a, b) => a - b)[all.length >> 1], hi = Math.max(...all), lo = Math.max(mid*.6, Math.min(...all)), at = v => Math.round(Math.max(0, Math.min(100, 6 + (1/v - lo)/(hi - lo || 1)*88))*10)/10;
+  const off = B.map((q, i) => { const g = G[i]; return !g ? 0 : q.v < g[0] - 5 ? Math.round(q.v - g[0]) : q.v > g[1] + 5 ? Math.round(q.v - g[1]) : 0; }), n = f => off.filter((x, i) => f(x) && B[i].m === 1000).length, fast = n(x => x < 0), slow = n(x => x > 0), N = B.filter(q => q.m === 1000).length;
+  const word = x => x < 0 ? race ? 'faster' : 'too fast' : 'slower', say = i => `Km ${i + 1}: ${P.mmss(B[i].v)}${G[i] ? off[i] ? `, ${Math.abs(off[i])} s ${word(off[i])}` : ', on target' : ''}`;
+  const head = !G.some(Boolean) ? 'Pace per km' : !fast && !slow ? 'Pace on target' : [fast && `${race ? 'Faster' : 'Too fast'} in ${fast}`, slow && `${fast ? 'slower' : 'Slower'} in ${slow}`].filter(Boolean).join(', ') + ` of ${N} km`;
+  const sets = [...new Set(G.filter(Boolean).map(g => P.rng(...g)))], big = e && (Math.abs(e.first) >= Math.abs(e.last) ? ['First', e.first] : ['Last', e.last]);
+  return `<div class="ks"><b>${head}</b><div class="kv" role="img" aria-label="${B.map((q, i) => say(i)).join('. ')}">${B.map((q, i) => { const g = G[i], y = at(q.v), o = off[i], edge = o && at(o < 0 ? g[0] : g[1]);
+    return `<i data-k="${say(i)}" style="flex:${q.s}"${o ? ` class="${o < 0 ? race ? 'good' : 'fast' : 'slow'}"` : ''}>${g ? `<u style="bottom:${at(g[1])}%;height:${Math.max(5, at(g[0]) - at(g[1]))}%"></u>` : ''}${o ? `<s style="bottom:${Math.min(y, edge)}%;height:${Math.abs(y - edge)}%"></s>` : ''}<b style="bottom:${y}%"></b></i>`; }).join('')}</div><div class="cap"><span>${sets.length ? `Target ${sets.slice(0, 2).join(' and ')}/km` : 'Tap for each km'}</span></div></div>${big && Math.abs(big[1]) >= 10 ? `<p class="note">${big[0]} ${e.k === 1 ? 'km' : e.k + ' km'} ${Math.abs(big[1])} s/km ${big[1] < 0 ? 'faster' : 'slower'} than the rest.${big[0] === 'First' && big[1] < 0 && !r.log.test ? ' Start slower next time.' : ''}</p>` : ''}`;
+}
+const touchLap = e => { const b = e.target.closest?.('.kv'); if (!b) return; const i = [...b.children].find(x => e.clientX <= x.getBoundingClientRect().right) || b.lastChild; b.querySelector('.on')?.classList.remove('on'); i.classList.add('on'); b.closest('.ks').querySelector('.cap span').textContent = i.dataset.k; };
+$('panel').addEventListener('pointerdown', touchLap); $('panel').addEventListener('pointermove', touchLap);
+
+// ---- Race day
+let sky = null, asked = '';
+const packed = () => { try { const x = JSON.parse(store.get('tc-pack-' + me)); return Array.isArray(x) ? x : []; } catch { return []; } };
+async function forecast(k, c) {                           // the place is the race's, not yours. The last forecast stays readable without a connection
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${k.lat}&longitude=${k.lon}&hourly=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m&start_date=${c.date}&end_date=${c.date}`, r = await fetch(u, {cache:'no-store', referrerPolicy:'no-referrer'});
+  if (!r.ok) throw Error('weather'); return r.json();
+}
+function askSky(k, c) {
+  const key = c.date + '|' + P.iso(today()) + '|' + new Date().getHours(); if (asked === key) return; asked = key;
+  try { const o = JSON.parse(store.get('tc-sky')); if (o?.date === c.date) sky = o; } catch {}
+  forecast(k, c).then(j => { sky = {date:c.date, at:Date.now(), j}; store.set('tc-sky', JSON.stringify(sky)); if (view === 'race') draw(); }).catch(() => { asked = ''; if (view === 'race' && !sky) $('sky')?.replaceChildren('No forecast right now.'); });
+}
+function raceDay(r) {
+  const c = cfg(me), k = Race.info(c), T = Math.round(r.p.rp*c.dist), B = Race.build(T, c.dist);
+  return {c, k, B, T, start:k ? k.start : null};
+}
+function drawRace(r) {
+  const {c, k, B, T, start} = raceDay(r), left = r.date - today(), done = packed(), cl = (t, s = start) => Race.clock(s + t/60), lists = Race.pack(c, r, B.gels.length), all = lists.flatMap(x => x[1].map(i => x[0] + i));
+  let wx = '';
+  if (k) {
+    if (left <= 15 && left >= 0) askSky(k, c);
+    const w = left <= 15 && sky?.date === c.date && Race.weather(sky.j, start, start + T/60);
+    wx = `<section><h2>Weather</h2>${w ? `<div class="stats wx"><div><b class="n">${w.lo === w.hi ? w.lo : w.lo + '–' + w.hi}°</b><span>during the race</span></div><div><b class="n">${w.wind} km/h</b><span>wind, gusts ${w.gust}</span></div><div><b class="n">${w.rain} mm</b><span>rain</span></div></div><p class="note">${w.wear}${w.note ? ' ' + w.note : ''}</p><p class="note small">${left > 5 ? 'An early forecast, it can still change. ' : ''}<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, ${dm(Math.floor(sky.at/864e5))}</p>` : `<p class="note" id="sky">${left > 15 ? `The forecast appears on ${dm(r.date - 15)}.` : 'Loading the forecast…'}</p>`}</section>`;
+  }
+  const X = km => km/c.dist*100, half = B.rows.find(x => x.name === 'Half');
+  $('rday').innerHTML = `<div class="in"><div class="rh"><p class="when">${long(r.date)}${k ? `, start ${cl(0)}` : ''}</p><b class="n huge">${P.hms(T)}</b><p class="sub">${P.mmss(B.rest)}/km, after 5 km at ${P.mmss(B.first)}/km</p>${Math.abs(T - c.target) > 60 ? `<p class="note">Based on your current fitness. Your target is ${P.hms(c.target)}.</p>` : ''}</div>
+${k ? routeBox(k, B, cl) : `<section><h2>Splits and gels</h2><div class="way" role="img" aria-label="Gels at ${B.gels.map(g => 'km ' + Math.round(g.km)).join(', ')}"><div class="ln">${B.rows.slice(0, -1).filter(x => x !== half).map(x => `<i style="left:${X(x.km)}%"></i>`).join('')}</div>${B.gels.map(g => `<b style="left:${X(g.km)}%"><span>${Math.round(g.km)}</span></b>`).join('')}</div>
+`}${k ? '<details class="fs"><summary>Splits per 5 km</summary>' : ''}<table><thead><tr><th scope="col">Distance</th><th scope="col">Time</th>${k ? '<th scope="col">Clock</th>' : ''}<th scope="col">Gel at</th></tr></thead><tbody>${B.rows.map((x, i) => { const g = B.gels.filter(g => g.km <= x.km && g.km > (i ? B.rows[i - 1].km : 0)); return `<tr${x.name === 'Finish' || x === half ? ' class="hl"' : ''}><th scope="row">${x.name}</th><td>${P.hms(x.t)}</td>${k ? `<td>${cl(x.t)}</td>` : ''}<td>${g.map(g => P.hms(g.t).slice(0, -3)).join(', ')}</td></tr>`; }).join('')}</tbody></table>${k ? '</details>' : ''}
+<p class="note">A gel with water every 30 minutes. Only use what worked in your long runs.${k ? ` Aid stations: ${k.aid}` : ''}</p><button class="b" type="button" data-pic="1">Picture for your lock screen</button></section>
+${wx}
+<section><h2>Race morning</h2><dl class="tl">${(k ? [[start - 180, 'Breakfast, as before your long runs'], [k.bags, 'Bag storage opens'], [start - 30, 'Short walk or jog, then to the start'], [start, 'Start. The first 5 km should feel too easy'], [start + T/60, 'Finish'], [k.closes, 'Timing stops']] : [['3 h before', 'Breakfast, as before your long runs'], ['30 min before', 'Short walk or jog, then to the start'], ['Start', 'The first 5 km should feel too easy']]).map(([t, x]) => `<dt>${typeof t === 'number' ? Race.clock(t) : t}</dt><dd>${x}</dd>`).join('')}</dl>${k ? `<p class="note lk">Race number: ${k.pickup} ${k.links.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join(' ')}</p>` : ''}</section>
+<section><div class="chead"><h2>Packing</h2><span id="pkn">${all.filter(x => done.includes(x)).length} / ${all.length}</span></div>${lists.map(([n, l]) => `<h3>${n}</h3>${l.map(i => `<label class="ck"><input type="checkbox" data-pack="${esc(n + i)}"${done.includes(n + i) ? ' checked' : ''}>${esc(i)}</label>`).join('')}`).join('')}</section></div>`;
+  here();
+}
+$('rday').addEventListener('change', e => { const k = e.target.dataset.pack; if (!k) return; const x = new Set(packed()); e.target.checked ? x.add(k) : x.delete(k); store.set('tc-pack-' + me, JSON.stringify([...x])); $('pkn').textContent = `${$('rday').querySelectorAll('[data-pack]:checked').length} / ${$('rday').querySelectorAll('[data-pack]').length}`; });
+$('rday').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.pic) picture(); });
+$('panel').addEventListener('click', e => { if (e.target.dataset.race) guard(() => { sheet(false); go('race'); }); });
+// The route: drag along the height profile, or tap a key point, to see where you are, what to do and how much is left
+let spotKm = 0;
+function routeBox(k, B, cl) {
+  const C = Race.course(), A = Race.along(k, B), W = 1000, H = 100, top = Math.max(...C.high) + 4, hx = km => km/B.dist*W, hy = m => H - m/top*H, prof = (a, b) => { const o = []; for (let x = a; x < b; x += .2) o.push(x); o.push(b); return o.map(x => `${hx(x).toFixed(1)},${hy(Race.height(x)).toFixed(1)}`).join('L'); };
+  const dot = a => { const [x, y] = Race.spot(a.km); return `<circle class="${a.k}" cx="${Math.round(x)}" cy="${Math.round(y)}" r="${a.k === 'gel' ? 12 : 9}"/>`; };
+  const num = [5, 10, 15, 20, 25, 30, 35, 40].map(n => { const [x, y] = Race.spot(n), [u, v] = Race.spot(n - .3), [p, q] = Race.spot(n + .3), l = Math.hypot(p - u, q - v) || 1, s = [5, 20, 35].includes(n) ? -1 : 1; return `<text x="${Math.round(x + (v - q)/l*34*s)}" y="${Math.round(y + (p - u)/l*34*s + 10)}">${n}</text>`; }).join('');
+  return `<section id="way2"><h2>The route</h2><p class="old">${k.note}</p><svg class="map" viewBox="0 0 ${C.w} ${C.h}" role="img" aria-label="Map of the course"><path class="land" d="${C.land}"/><path class="road" d="${Race.line(0, B.dist)}"/><path class="run" id="ahead" d=""/>${k.climbs.map(([a, b]) => `<path class="up" d="${Race.line(a, b)}"/>`).join('')}<path class="was" id="behind" d=""/>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(dot).join('')}${num}${[[0, 'Start', 40, 58], [B.dist, 'Finish', -70, -6]].map(([n, t, dx, dy]) => { const [x, y] = Race.spot(n); return `<text x="${Math.round(x + dx)}" y="${Math.round(y + dy)}">${t}</text>`; }).join('')}${k.marks.map(([n, x, y, u, v, w, on]) => `<g class="mk${on ? ' on' : ''}" data-mk="${n}">${n === 'Hallgrímskirkja' ? `<path d="M${x - 15},${y + 16}C${x - 6},${y + 10} ${x - 4},${y - 4} ${x},${y - 22}C${x + 4},${y - 4} ${x + 6},${y + 10} ${x + 15},${y + 16}Z"/>` : `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" transform="rotate(45 ${x} ${y})"/>`}<text x="${u}" y="${v}" style="text-anchor:${w}">${n}</text></g>`).join('')}<circle class="me" id="me2" r="17"/></svg>
+<div class="prof"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="hill" d="M0,${H}L${prof(0, B.dist)}L${W},${H}Z"/>${k.climbs.map(([a, b]) => `<path class="up" d="M${hx(a)},${H}L${prof(a, b)}L${hx(b)},${H}Z"/>`).join('')}</svg>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(a => `<i class="${a.k}" style="left:${a.km/B.dist*100}%"></i>`).join('')}<em id="here"></em><input type="range" id="along" min="0" max="${B.dist}" step="0.1" value="${spotKm}" aria-label="Position on the course"></div>
+<div class="leg2"><span class="gel">Gel</span><span class="aid">Water, about</span><span class="up">Climb</span><span class="see">Landmark</span></div>
+<div class="now2" aria-live="off"><div class="fig"><b class="n" id="n-km"></b><b class="n t" id="n-left"></b></div><p class="pace" id="n-time"></p><p id="n-do"></p></div></section>
+<section><details class="fs"><summary>Point by point</summary><ol class="pts">${A.map(a => `<li><button type="button" class="${a.k}" data-km="${a.km}"><span class="n">${a.km > 42 ? '42.2' : a.km === 21.0975 ? '21.1' : kmf(a.km)}</span><span><b>${a.t}</b>${a.x ? `<small>${a.x}</small>` : ''}</span><span class="tm">${P.hms(B.at(a.km))}<small>${kmf(Math.max(0, B.dist - a.km))} km left</small></span></button></li>`).join('')}</ol></details>`;
+}
+function here() {
+  const r = plan.runs.find(r => r.s[0] === 'R'), {k, B, start} = raceDay(r); if (!k || !$('along')) return;
+  const km = spotKm, [x, y] = Race.spot(km), A = Race.along(k, B), last = A.filter(a => a.k === 'pt' && a.km <= km + .05).at(-1), next = A.find(a => a.km > km + .05 && a.k !== 'see'), see = A.find(a => a.k === 'see' && a.km > km - .15 && a.km < km + 1.5), t = B.at(km);
+  $('me2').setAttribute('cx', x); $('me2').setAttribute('cy', y); $('behind').setAttribute('d', km > .05 ? Race.line(0, km) : ''); $('ahead').setAttribute('d', km < B.dist - .05 ? Race.line(km, B.dist) : '');
+  $('here').style.left = km/B.dist*100 + '%'; $('along').value = km; $('n-km').textContent = `Km ${km.toFixed(1)}`; $('n-left').textContent = `${Math.max(0, B.dist - km).toFixed(1)} km left`;
+  $('n-time').textContent = `${P.hms(t)}, at ${Race.clock(start + t/60)}. ${Math.round(Race.height(km))} m high`; $('along').setAttribute('aria-valuetext', `Km ${km.toFixed(1)}, ${last.t}`);
+  $('n-do').innerHTML = `<strong>${last.t}.</strong> ${last.x || ''}${next ? `<br>Next: ${next.t[0].toLowerCase() + next.t.slice(1)} in ${Math.max(.1, next.km - km).toFixed(1)} km` : ''}${see ? `<br>Look for ${see.t}: ${see.x[0].toLowerCase() + see.x.slice(1)}` : ''}`;
+  document.querySelectorAll('.mk').forEach(g => { const on = see?.t === g.dataset.mk; g.classList.toggle('now', on); });
+}
+$('rday').addEventListener('input', e => { if (e.target.id === 'along') { spotKm = +e.target.value; here(); } });
+$('rday').addEventListener('click', e => { const b = e.target.closest('[data-km]'); if (b) { spotKm = +b.dataset.km; here(); $('way2').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); } });
+function picture() {                                      // splits and gels as a phone wallpaper; the top third stays free for the clock
+  const {c, k, B, T, start} = raceDay(plan.runs.find(r => r.s[0] === 'R')), v = document.createElement('canvas'), x = v.getContext('2d'); v.width = 1170; v.height = 2532;
+  const F = (w, s, col) => { x.font = `${w} ${s}px "Hanken Grotesk",sans-serif`; x.fillStyle = col; }, acc = colorOf(me), ink = '#f8f2eb', soft = '#d6cdc3';
+  x.fillStyle = '#34312f'; x.fillRect(0, 0, 1170, 2532); x.textBaseline = 'alphabetic';
+  F(600, 92, ink); x.fillText(P.hms(T), 110, 900); F(500, 46, soft); x.textAlign = 'right'; x.fillText(`${P.mmss(B.first)}, then ${P.mmss(B.rest)}/km`, 1060, 896); x.textAlign = 'left';
+  const top = 1000, h = Math.min(118, 1180/B.rows.length);
+  B.rows.forEach((r, i) => { const y = top + i*h + h*.5, hl = r.name === 'Half' || r.name === 'Finish', g = B.gels.filter(g => g.km <= r.km && g.km > (i ? B.rows[i - 1].km : 0));
+    F(hl ? 700 : 500, 54, hl ? ink : soft); x.fillText(r.name, 110, y); F(hl ? 700 : 600, 62, ink); x.fillText(P.hms(r.t), 400, y);
+    if (g.length) { F(600, 46, acc); x.textAlign = 'right'; x.fillText('Gel at ' + g.map(q => P.hms(q.t).slice(0, -3)).join(', '), 1060, y); x.textAlign = 'left'; } });
+  $('pic').querySelector('img').src = v.toDataURL('image/png'); $('pic').showModal();
+}
 function drawEasy() {                                     // the last easy and long runs next to each other: how much of each was above the easy limit
   const max = cfg(me).hrMax, R = max ? [...plan.runs, ...plan.extras].filter(r => calm(r) && r.log?.status === 'done' && Pulse.over(r.log.hb, max) !== null).sort((x, y) => x.date - y.date).slice(-8) : [];
   $('easy').hidden = !R.length; if (!R.length) return;
@@ -282,8 +377,9 @@ function drawPanel() {
   if (!r.extra) h += `<div class="fig"><b class="n">${kmf(r.km)} km</b><b class="n t">about ${dur(r.secs)}</b></div><p class="pace">${esc(r.pace)}</p>`;
   h += loud.map(n => `<p class="note"><strong>${esc(n)}</strong></p>`).join('');
   if (!r.extra) h += `<dl><dt>Goal</dt><dd>${esc(r.aim)}</dd><dt>Gear</dt><dd>${esc(r.gear.join(', '))}</dd></dl>${quiet.map(n => `<p class="note">${esc(n)}</p>`).join('')}`;
-  if (l.status) h += `<div class="res"><p class="note"><strong>${l.status === 'skipped' ? 'Skipped' : 'Done'}</strong>${l.status === 'done' ? ': ' + kmf(l.km) + ' km' + (l.sec ? ` in ${P.hms(l.sec)}, ${P.mmss(l.sec/l.km)}/km` : '') + (l.hr ? `, ${+l.hr} bpm` : '') + (l.check ? `. ${L === 'K' ? 10 : 5} km in ${P.mmss(l.check)}` : '') : ''}${l.effort ? '. Felt ' + ({easy:'easy', right:'right', hard:'too hard'}[l.effort] || '') : ''}${l.pain ? '. Pain' : ''}${l.src ? '. From Garmin' : ''}${l.note ? '<br>' + esc(l.note) : ''}</p>` + compare(r) + heart(r) + '</div>';
+  if (l.status) h += `<div class="res"><p class="note"><strong>${l.status === 'skipped' ? 'Skipped' : 'Done'}</strong>${l.status === 'done' ? ': ' + kmf(l.km) + ' km' + (l.sec ? ` in ${P.hms(l.sec)}, ${P.mmss(l.sec/l.km)}/km` : '') + (l.hr ? `, ${+l.hr} bpm` : '') + (l.check ? `. ${L === 'K' ? 10 : 5} km in ${P.mmss(l.check)}` : '') : ''}${l.effort ? '. Felt ' + ({easy:'easy', right:'right', hard:'too hard'}[l.effort] || '') : ''}${l.pain ? '. Pain' : ''}${l.src ? '. From Garmin' : ''}${l.note ? '<br>' + esc(l.note) : ''}</p>` + compare(r) + heart(r) + laps(r) + '</div>';
   if ('CK'.includes(L || '-') && l.status === 'done' && !l.check) h += `<p class="note"><strong>Add your ${L === 'K' ? 10 : 5} km time below.</strong> The plan needs it.</p>`;
+  if (L === 'R' && !l.status) h += '<button class="b p" type="button" data-race="1" style="margin-bottom:16px">Race day plan</button>';
   if (!isNew) h += togetherBox(r);
   if (can()) {
     const shoe = l.shoe || r.shoe || 1, ahead = r.date > today() && !l.status, saved = l.status === 'skipped' || l.effort && !('CK'.includes(L || '-') && !l.check), ex = t => phone.matches ? t.replace(/:/g, '.') : t;
@@ -447,7 +543,7 @@ $('panel').addEventListener('click', e => { if (e.target.dataset.hr) guard(() =>
 $('panel').addEventListener('click', e => {
   if (e.target.dataset.close) return shut();
   const a = e.target.dataset.do, run = a && find(sel); if (!run) return;
-  const none = {status:null, km:null, sec:null, check:null, effort:null, pain:null, note:null, test:null, shoe:null, hr:null, src:null, imp:null, route:null, hb:null, dr:null, hx:null, hc:null};
+  const none = {status:null, km:null, sec:null, check:null, effort:null, pain:null, note:null, test:null, shoe:null, hr:null, src:null, imp:null, route:null, hb:null, dr:null, hx:null, hc:null, ks:null};
   if (a === 'clear') write([runJob(me, sel, {...none, date:null})], run.extra ? 'Run deleted.' : 'Result cleared.', true).then(ok => { if (ok && run.extra) sheet(false); });
   if (a === 'skip') write([runJob(me, sel, {...none, status:'skipped', pain:$('f-pain').checked, note:$('f-note').value.trim()})], 'Marked as skipped.', true);
   if (a === 'move') { if (!valid(runErrs(), ['f-move'])) return; const d = $('f-move').value, n = P.num(d);
@@ -559,7 +655,7 @@ async function uploadOne(files) {
   const dup = Object.entries(S[who]).find(([k, l]) => k !== id && P.same(l, iso, km, sec, imp));
   if (dup) return umsg(`That run is already saved on ${long(P.num(dup[1].date))}.`);
   const to = r.extra && String(id).startsWith('new:') ? 'x-' + imp : id;
-  if (await write([runJob(who, to, {status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:iso, route:x.route || null, hb:x.hb || null, dr:x.dr ?? null, hx:x.hx || null, hc:x.hc || null, shoe:S[who][to]?.shoe || r.shoe || 1})], '')) {
+  if (await write([runJob(who, to, {status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:iso, route:x.route || null, hb:x.hb || null, dr:x.dr ?? null, hx:x.hx || null, hc:x.hc || null, ks:x.ks || null, shoe:S[who][to]?.shoe || r.shoe || 1})], '')) {
     if (me === who) { sel = to; ym = clampYm(ymOf(x.date)); draw(); }
     msg(`Saved${x.date !== r.date ? ` as run on ${long(x.date)}` : ''}. Now add how it felt.`); party();
   }

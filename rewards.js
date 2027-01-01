@@ -80,12 +80,30 @@ if (typeof module !== 'undefined') module.exports.Route = Route;
 //   dr  second half against first half: how many % higher the heart rate was for the same pace
 //   hx  highest average over 30 seconds
 //   hc  the curve: 60 averages over equal parts of the running time
+//   ks  seconds per kilometre, without pauses: "371,365,163/420" (the last one is a part: 163 s for 420 m). Needs no heart rate
 const Pulse = (() => {
   const WARM = 600, CUT = 60;
   // Zones as shares of the maximum. Easy: up to where breathing first gets harder (Sports 2026, 14(1), 29). Race pace: Daniels. Threshold: Olympiatoppen zone 4.
   // Intervals, checks and races have none: heart rate lags behind there.
   const ZONE = {E:[0, .8], S:[0, .8], M:[.8, .89], T:[.87, .92]}, HIGH = .3;     // an easy run is too high with more than 30% of its time above the limit
-  function sum(pts) {                                      // pts: [{t seconds, d metres, hr}] in order
+  function laps(pts) {
+    const P = pts.filter(p => Number.isFinite(p.t) && Number.isFinite(p.d)), out = []; let d = 0, t = 0;
+    for (let i = 1; i < P.length; i++) {
+      let dt = P[i].t - P[i-1].t, m = P[i].d - P[i-1].d; if (!(dt > 0 && m > 0 && m/dt < 9) || dt > 30 || m/dt < .5) continue;      // standing still doesn't count, walking does
+      while (d + m >= 1000) { const k = (1000 - d)/m; out.push(Math.round(t + dt*k)); dt -= dt*k; m -= 1000 - d; d = t = 0; }
+      d += m; t += dt;
+    }
+    if (d >= 200) out.push(`${Math.round(t)}/${Math.round(d)}`);
+    return out.length > 1 ? out.join(',') : '-';
+  }
+  const readLaps = ks => String(ks || '').split(',').map(x => { const [s, m = 1000] = x.split('/').map(Number); return {s, m, v:s/m*1000}; }).filter(q => q.s > 0 && q.m > 0 && q.v > 110 && q.v < 2100);
+  // How even a run was: the first or last quarter against all the rest. null = fewer than 5 full kilometres
+  function even(ks) {
+    const F = readLaps(ks).filter(q => q.m === 1000).map(q => q.v), n = F.length, k = Math.max(1, Math.round(n/4)), avg = a => a.reduce((s, x) => s + x, 0)/a.length; if (n < 5) return null;
+    return {k, first:Math.round(avg(F.slice(0, k)) - avg(F.slice(k))), last:Math.round(avg(F.slice(-k)) - avg(F.slice(0, -k)))};
+  }
+  const sum = pts => ({...beat(pts), ks:laps(pts)});
+  function beat(pts) {                                      // pts: [{t seconds, d metres, hr}] in order
     const S = []; let run = 0, seen = 0;
     const P = pts.filter(p => Number.isFinite(p.t) && Number.isFinite(p.d));
     for (let i = 1; i < P.length; i++) {
@@ -124,6 +142,6 @@ const Pulse = (() => {
     for (let b = 80; b <= 200; b += 5) { const l = Object.keys(M).map(ym => [+ym, ...at(ym, b)]).filter(x => x[1] >= 1200 && x[2] > 0), t = l.reduce((x, q) => x + q[1], 0); if (l.length && (!best || l.length > best.l.length || l.length === best.l.length && t > best.t)) best = {b, l, t}; }
     return best && {bpm:best.b + 5, months:best.l.sort((x, y) => x[0] - y[0]).map(([ym, s, m]) => ({ym, pace:s/m*1000}))};
   }
-  return {sum, zone, split, over, high, trend};
+  return {sum, laps:readLaps, even, zone, split, over, high, trend};
 })();
 if (typeof module !== 'undefined') module.exports.Pulse = Pulse;

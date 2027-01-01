@@ -309,7 +309,7 @@ const Plan = (() => {
     const km = Math.round(x.km*100)/100, sec = Math.round(x.sec), day = iso(x.date), imp = `${day}-${sec}`;
     if (Object.values(logs).some(l => same(l, day, km, sec, imp))) return null;
     const r = match(plan, x.date, km);
-    return {id:r ? r.id : 'x-' + imp, r, log:{status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:day, route:x.route || null, hb:x.hb || null, dr:x.dr ?? null, hx:x.hx || null, hc:x.hc || null, shoe:r?.shoe || 1}};
+    return {id:r ? r.id : 'x-' + imp, r, log:{status:'done', km, sec, hr:x.hr > 0 ? Math.round(x.hr) : null, src:'garmin', imp, date:day, route:x.route || null, hb:x.hb || null, dr:x.dr ?? null, hx:x.hx || null, hc:x.hc || null, ks:x.ks || null, shoe:r?.shoe || 1}};
   }
   return {BLANK, SETUP, settings, same, isRun, place, match, build, original, predict, judge, iso, num, day, dow, mmss, hms, hm, rng, MAR, HALF};
 })();
