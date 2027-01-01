@@ -30,7 +30,7 @@ const Race = (() => {
     return {T, dist, first, rest, at, gels, rows:marks.map(k => ({km:k, t:at(k), name:k === dist ? 'Finish' : k > 21 && k < 22 ? 'Half' : k + ' km'}))};
   }
   // The course, place by place
-  let C; const course = () => C ||= (() => { const c = typeof Course !== 'undefined' ? Course : require('./course.js'); return {w:c.w, h:c.h, land:c.land, p:c.path.split(' ').map(x => x.split(',').map(Number)), high:c.high.split(',').map(Number)}; })();
+  let C; const course = () => C ||= (() => { const c = typeof Course !== 'undefined' ? Course : require('./course.js'); return {w:c.w, h:c.h, land:c.land, roads:c.roads, runways:c.runways, p:c.path.split(' ').map(x => x.split(',').map(Number)), high:c.high.split(',').map(Number)}; })();
   const spot = km => { const p = course().p, m = Math.max(0, Math.min(p.at(-1)[2], km*1000)), i = Math.max(1, p.findIndex(q => q[2] >= m)), a = p[i-1], b = p[i], f = (m - a[2])/((b[2] - a[2]) || 1); return [a[0] + (b[0] - a[0])*f, a[1] + (b[1] - a[1])*f]; };
   const height = km => { const h = course().high, x = Math.max(0, Math.min(h.length - 1, km/42.195*(h.length - 1))), i = Math.min(h.length - 2, Math.floor(x)); return h[i] + (h[i+1] - h[i])*(x - i); };
   const line = (a, b) => 'M' + [spot(a), ...course().p.filter(q => q[2] > a*1000 && q[2] < b*1000), spot(b)].map(q => `${Math.round(q[0])},${Math.round(q[1])}`).join('L');
@@ -46,8 +46,24 @@ const Race = (() => {
     if (o.wind >= 30) o.note = 'Strong wind: keep the effort even, not the pace.';
     return o;
   }
+  // An hourly forecast for the hours a to b of one day.
+  function hours(j, iso, a, b, name = '') {
+    const h = j?.hourly, T = Array.isArray(h?.time) ? h.time : [], top = a => a.length ? Math.max(...a) : 0;
+    const I = T.map((t, i) => [String(t), i]).filter(([t]) => t.slice(0, 10) === iso && +t.slice(11, 13) >= a && +t.slice(11, 13) <= b).map(x => x[1]), pick = k => I.map(i => h[k]?.[i]).filter(Number.isFinite), t = pick('temperature_2m'); if (!t.length) return null;
+    const mm = pick('precipitation').reduce((s, x) => s + x, 0), code = pick('weather_code'), W = I.map(i => [h.wind_speed_10m?.[i], h.wind_direction_10m?.[i]]).filter(x => x.every(Number.isFinite));
+    let dir = null; if (W.length) { const x = W.reduce((s, [v, d]) => s + v*Math.sin(d*Math.PI/180), 0), y = W.reduce((s, [v, d]) => s + v*Math.cos(d*Math.PI/180), 0); if (Math.hypot(x, y) > .01) dir = Math.round((Math.atan2(x, y)*180/Math.PI + 360) % 360); }   // averaged as arrows: 350° and 10° make north, not south
+    return {name, lo:Math.round(Math.min(...t)), hi:Math.round(Math.max(...t)), mm:Math.round(mm*10)/10, snow:code.some(c => c >= 71 && c <= 77 || c === 85 || c === 86), wind:Math.round(top(pick('wind_speed_10m'))), dir};
+  }
+  // The day in three parts; for today only what is still to come.
+  const parts = (j, iso, hour) => [['Morning', 7, 11], ['Afternoon', 12, 17], ['Evening', 18, 21]].filter(x => hour <= x[2]).map(([n, a, b]) => hours(j, iso, Math.max(a, hour || 0), b, n)).filter(Boolean);
+  const compass = d => d === null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d/45) % 8];   // where the wind comes from
+  const span = (lo, hi) => (lo === hi ? lo : lo < 0 ? `${lo} to ${hi}` : `${lo}–${hi}`) + '°';
+  function brief(P) {                                      // the same for the whole day
+    if (!P.length) return null; const wet = P.filter(x => x.mm >= .2), top = P.reduce((a, x) => x.wind > a.wind ? x : a);
+    return {temp:span(Math.min(...P.map(x => x.lo)), Math.max(...P.map(x => x.hi))), mm:Math.round(P.reduce((s, x) => s + x.mm, 0)*10)/10, when:(P.some(x => x.snow) ? 'snow' : 'rain') + (wet.length && wet.length < P.length ? ', ' + wet.map(x => x.name.toLowerCase()).join(', ') : ''), wind:top.wind, dir:top.dir};
+  }
   const pack = (c, r, n) => [['Hand luggage', [(r.shoe === 2 ? c.gear.fast : c.gear.shoe), 'Race shirt, shorts and socks', `${n} gels you know from long runs, plus 1 spare`, c.gear.watch + ' and charger', 'ID and QR code for the race number']],
     ['Race morning', ['Race number, pinned on', `${n} gels`, 'Watch fully charged', 'Anti-chafing cream', 'Old layer for the start', 'Dry clothes in the bag you hand in']]];
-  return {course, spot, height, line, along, info, build, clock, weather, pack};
+  return {course, spot, height, line, along, info, build, clock, weather, hours, parts, brief, compass, span, pack};
 })();
 if (typeof module !== 'undefined') module.exports = Race;

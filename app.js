@@ -69,8 +69,8 @@ function draw() {
   $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis; $('rday').hidden = view !== 'race'; if (view !== 'race' || !raced) zoomOut(); if (view === 'race') $('big').open ? stale = true : raced ? drawRace(raced) : $('rday').replaceChildren();
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawEasy(); drawTrend(); drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
-  if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel();
-  prize = Rewards.build(plans, new Set(Object.entries(S.together).filter(([, v]) => v.on).map(([k]) => P.num(k)))); if (home) drawHome();
+  if (!dirty) dis ? soft && $('sform') && ready() && setFor === JSON.stringify(c) + me || (drawSettings(c), setFor = ready() ? JSON.stringify(c) + me : '') : drawPanel(); else drawCheer();
+  prize = Rewards.build(plans, new Set(Object.entries(S.together).filter(([, v]) => v.on).map(([k]) => P.num(k)))); if (home) drawHome(); marks();
   if (was && !ae.isConnected) document.querySelector(was)?.focus({preventScroll:true});   // redrawing must not lose keyboard focus
 }
 let prize = null, setFor = '';
@@ -125,6 +125,63 @@ function drawMap() {
     x.globalCompositeOperation = 'lighter'; x.drawImage(o, 0, 0, w, h);
   }
 }
+// ---- Cheers: a reaction and short messages on each other's finished runs. One entry per writer and run (together/c-<writer>-<runner>-<run>), so two people writing at once never overwrite each other.
+const CHEERS = [['🔥', 'Fire'], ['👏', 'Clap'], ['💪', 'Strong'], ['❤️', 'Love']], DAYMS = 864e5;
+const cheerKey = (by, who, id) => `c-${by}-${who}-${id}`, sign = v => CHEERS.some(c => c[0] === v?.r) ? v.r : '', said = v => Array.isArray(v?.m) ? v.m.filter(x => x && typeof x.x === 'string' && x.t > 0) : [];
+const cheerOf = (by, who, id) => S.together[cheerKey(by, who, id)], lastOf = v => Math.max(sign(v) ? +v.rt || 0 : 0, ...said(v).map(x => x.t));
+// What has been seen is kept per runner, not per device: viewed on the phone means viewed on the computer too.
+let own0 = {}, picked = null; try { own0 = JSON.parse(store.get('tc-cheer')) || {}; } catch {}
+const seenKey = () => 's-' + Data.mine, seenAt = k => Math.max(own0[k] || 0, +S.together[seenKey()]?.v?.[k] || 0);
+const drafts = {};
+const doneRun = (p, id) => [...plans[p].runs, ...plans[p].extras].find(r => r.id === id && r.log?.status === 'done');
+const unseen = () => !ready() || !Data.mine ? [] : Object.entries(S.together).map(([k, v]) => { const m = k.match(/^c-([ab])-([ab])-(.+)$/); return m && m[1] !== Data.mine && {k, v, who:m[2], id:m[3], t:lastOf(v)}; }).filter(h => h && h.t > seenAt(h.k) && doneRun(h.who, h.id)).sort((x, y) => y.t - x.t);
+function noted() {                                        // the open run counts as viewed
+  const h = unseen().find(h => h.who === me && h.id === sel); if (!h) return false;
+  const cheered = sign(h.v) && +h.v.rt > seenAt(h.k); own0[h.k] = h.t; store.set('tc-cheer', JSON.stringify(own0));
+  const v = {...S.together[seenKey()]?.v}; for (const k in own0) v[k] = Math.max(v[k] || 0, own0[k]); S.together[seenKey()] = {v}; Data.save('together/' + seenKey(), {v}).catch(() => {});
+  if (cheered) setTimeout(() => burst(sign(h.v), document.querySelector('#cheer .got span')), 350);
+  return true;
+}
+const icon = h => { const w = said(h.v).at(-1); return w && w.t >= (sign(h.v) ? +h.v.rt || 0 : 0) ? '💬' : sign(h.v); };
+const popped = new Set();
+function marks() {                                        // what is new, next to the runner's name and on the run, until that run is opened
+  const U = unseen(), put = (b, h, at, tab) => { b.querySelector('.fresh')?.remove(); if (!h) return; const id = `${tab}${h.k}${h.t}`, first = !popped.has(id); popped.add(id);
+    at.insertAdjacentHTML('beforeend', `<span class="fresh${first ? ' pop' : ''}">${tab ? `<span class="vh">, new ${icon(h) === '💬' ? 'message' : 'reaction'} </span>` : ''}${icon(h)}</span>`); };
+  document.querySelectorAll('#tabs [data-p]').forEach(b => put(b, U.find(h => h.who === b.dataset.p), b, 1));
+  document.querySelectorAll('#grid [data-id]').forEach(b => { const h = U.find(h => h.who === me && h.id === b.dataset.id); if (!h) return; const m = b.querySelector('.m'); m.textContent = m.textContent.replace(/^(✓|💬|🔥|👏|💪|❤️)\s*/u, ''); put(b, h, m, 0); m.prepend(m.lastChild); b.setAttribute('aria-label', b.getAttribute('aria-label') + `, new ${icon(h) === '💬' ? 'message' : 'reaction'}`); });
+}
+function burst(t, at) {
+  if (!at?.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return; const q = at.getBoundingClientRect(), x = q.left + q.width/2, y = q.top + q.height/2;
+  for (let i = 0; i < 12; i++) {
+    const e = document.createElement('i'), a = -Math.PI/2 + (Math.random() - .5)*2.2, v = 70 + Math.random()*110, X = Math.cos(a)*v, Y = Math.sin(a)*v; e.className = 'fly'; e.ariaHidden = 'true'; e.textContent = t; e.style.left = x + 'px'; e.style.top = y + 'px'; document.body.append(e);
+    e.animate([{transform:'translate(-50%,-50%) scale(.4)', opacity:1}, {transform:`translate(calc(-50% + ${X}px),calc(-50% + ${Y}px)) scale(1)`, opacity:1, offset:.55}, {transform:`translate(calc(-50% + ${X*1.15}px),calc(-50% + ${Y + 50}px)) scale(.9)`, opacity:0}], {duration:1100 + Math.random()*400, easing:'cubic-bezier(.2,.7,.4,1)'}).onfinish = () => e.remove();
+  }
+}
+function drawCheer() {
+  const box = $('cheer'); if (!box) return; if (picked === me + sel && view === 'cal' && !document.hidden && (!phone.matches || isOpen()) && noted()) drawGrid(); const I = Data.mine, O = I === 'a' ? 'b' : 'a', own = me === I, mineV = cheerOf(I, me, sel), theirs = cheerOf(O, me, sel), got = own ? sign(theirs) : sign(mineV);
+  const talk = [...said(mineV).map(x => ({...x, by:I})), ...said(theirs).map(x => ({...x, by:O}))].sort((x, y) => x.t - y.t), typing = document.activeElement?.id === 'say';
+  if (!I || own && !got && !talk.length) { box.innerHTML = ''; return; }              // nothing to answer yet
+  const h = (own ? got ? `<p class="got"><span>${got}</span>from ${esc(nameOf(O))}</p>` : '' : `<div class="cheers" role="group" aria-label="Cheer this run">${CHEERS.map(([c, n]) => `<button type="button" data-cheer="${c}" aria-label="${n}" aria-pressed="${got === c}">${c}</button>`).join('')}</div>`)
+    + (talk.length ? `<ul aria-label="Comments">${talk.map((x, i) => { const d = new Date(x.t), day = P.num(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`), head = `${esc(nameOf(x.by))} <span>${day === today() ? '' : dm(day) + ', '}${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span>`; return `<li class="${x.by === I ? 'my' : ''}"><small>${head}</small><p style="background:${mix(colorOf(x.by), '#403c39', .3)}">${esc(x.x)}</p>${x.by === I ? `<button type="button" class="un" data-unsay="${x.t}" aria-label="Remove this comment">×</button>` : ''}</li>`; }).join('')}</ul>` : '')
+    + `<form id="sayf"><input id="say" maxlength="140" autocomplete="off" enterkeyhint="send" aria-label="Comment for ${esc(nameOf(O))}" placeholder="Write a comment"><button class="b" type="submit">Send</button></form>`;
+  if (box.dataset.h === h) return; box.dataset.h = h; box.innerHTML = h; $('say').value = drafts[me + sel] || ''; if (typing) $('say').focus({preventScroll:true});
+}
+async function cheer(change) {
+  if (!ready()) return msg('Saved data is still loading. Try again in a moment.'), false;
+  const k = cheerKey(Data.mine, me, sel), old = S.together[k], v = {...(sign(old) ? {r:old.r, rt:+old.rt || Date.now()} : {}), m:said(old).map(({t, x}) => ({t, x}))}; change(v);
+  const put = x => { if (x) S.together[k] = x; else delete S.together[k]; soft = true; try { draw(); } finally { soft = false; } }, now = v.r || v.m.length ? v : null; put(now);
+  try { if (await Data.save('together/' + k, now) === 'queued') msg('No connection. It will be sent once you’re online.'); return true; }
+  catch { put(old); msg('That didn’t send. Check your connection and try again.'); return false; }
+}
+$('panel').addEventListener('click', e => {
+  const c = e.target.closest('[data-cheer]'), u = e.target.closest('[data-unsay]');
+  if (c) { const t = c.dataset.cheer, on = c.getAttribute('aria-pressed') !== 'true'; if (on) burst(t, c); cheer(v => { if (on) { v.r = t; v.rt = Date.now(); } else { delete v.r; delete v.rt; } }); }
+  if (u) cheer(v => { v.m = v.m.filter(x => x.t !== +u.dataset.unsay); });
+});
+$('panel').addEventListener('submit', async e => {
+  if (e.target.id !== 'sayf') return; e.preventDefault(); e.stopImmediatePropagation(); const k = me + sel, t = $('say').value.trim().slice(0, 140); if (!t) return;
+  drafts[k] = ''; $('say').value = ''; if (!await cheer(v => { v.m = [...v.m, {t:Date.now(), x:t}].slice(-20); })) { drafts[k] = t; if ($('say') && me + sel === k) $('say').value = t; }
+});
 // ---- Celebrations
 function party() {
   const w = won.splice(0); if (!w.length) return;
@@ -141,8 +198,9 @@ function confetti(cols) {
 }
 function drawNext() {
   const t = today(), r = plan.runs.find(r => r.date >= t && !r.log?.status), b = $('next1');
-  b.hidden = !r || view !== 'cal'; if (!r) return;
-  b.dataset.id = r.id; b.innerHTML = `<span>${r.date === t ? 'Today' : 'Next: ' + long(r.date)}</span><b>${kmf(r.km)} km, ${esc(r.title)}</b><span>${esc(r.pace)}</span>${r.eased || r.ease ? `<span class="why">${esc([r.eased, r.ease].filter(Boolean).join(' '))}</span>` : ''}`;
+  b.hidden = !r || view !== 'cal'; if (!r) return; const w = airFor(r);
+  const q = w?.parts && Race.brief(w.parts);                 // only the essentials: reasons and details are one tap away
+  b.dataset.id = r.id; b.innerHTML = `<span>${r.date === t ? 'Today' : 'Next: ' + long(r.date)}${startOf(r) ? ', ' + startOf(r) : ''}</span><b>${kmf(r.km)} km, ${esc(r.title)}</b><span>${esc(r.pace.replace(/, then \d+ × 20 seconds.*/, ''))}</span>${q ? three(q) : ''}`;
 }
 function drawStats(c) {
   const s = plan.stats, j = plan.judge, nt = plan.nextTest;
@@ -200,10 +258,10 @@ function drawGrid() {
     const rs = all.filter(r => r.date === d), f = fr.filter(r => r.date === d), tg = isTog(d);
     h += `<div class="d${d === t ? ' now' : ''}"${d === t ? ' aria-current="date"' : ''}><small>${D(d).getUTCDate()}</small>` + rs.map(r => {
       const st = r.log?.status, km = st === 'done' ? r.log.km ?? r.km : r.km;
-      return `<button class="r ${r.kind} ${st === 'skipped' ? 'skipped' : ''}" data-id="${esc(r.id)}" aria-pressed="${r.id === sel}" aria-label="${esc(long(d) + ', ' + kmf(km) + ' km, ' + r.title + (st ? ', ' + st : '') + (tg ? ', together' : ''))}"><span class="n">${kmf(km)}</span><em>${SHORT[r.kind] || ''}</em><span class="m">${st === 'done' ? '✓ ' : ''}${tg ? '+1' : ''}</span></button>`;
+      return `<button class="r ${r.kind} ${st === 'skipped' ? 'skipped' : ''}" data-id="${esc(r.id)}" aria-pressed="${r.id === sel}" aria-label="${esc(long(d) + ', ' + kmf(km) + ' km, ' + r.title + (st ? ', ' + st : '') + (tg ? ', together' : ''))}"><span class="n">${kmf(km)}</span><em>${SHORT[r.kind] || ''}</em><span class="m">${st === 'done' ? sign(cheerOf(other(), me, r.id)) || '✓ ' : ''}${tg ? '+1' : ''}</span></button>`;
     }).join('') + (!rs.length && can() ? `<button class="add" data-new="${d}" aria-label="Add a run on ${long(d)}">+</button>` : '') + f.map(r => `<div class="fr" title="${esc(nameOf(other()) + ': ' + r.title)}"><i class="dot" style="--c:var(--c${other()});display:inline-block;margin-right:5px"></i><i style="font-style:normal">${esc(nameOf(other()).slice(0, 8))} </i>${kmf(r.log?.km ?? r.km)}${r.log?.status === 'done' ? ' ✓' : ''}</div>`).join('') + '</div>';
   }
-  $('grid').innerHTML = h;
+  $('grid').innerHTML = h; marks();
 }
 function drawWhy() {
   const li = plan.why.map(x => `<li>${esc(x.t)}</li>`), o = plan.open;
@@ -293,6 +351,44 @@ function askSky(k, c) {
   try { const o = JSON.parse(store.get('tc-sky')); if (o?.date === c.date) sky = o; } catch {}
   forecast(k, c).then(j => { sky = {date:c.date, at:Date.now(), j}; store.set('tc-sky', JSON.stringify(sky)); if (view === 'race') draw(); }).catch(() => { asked = ''; if (view === 'race' && !sky) $('sky')?.replaceChildren('No forecast right now.'); });
 }
+// ---- Weather for the next runs, up to a week ahead: at the town from Settings, otherwise about where that runner last ran (rounded to some 10 km)
+let air = null, airAsked = '';
+async function airAt([la, lo]) {
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&forecast_days=8&timezone=auto`, {cache:'no-store', referrerPolicy:'no-referrer'});
+  if (!r.ok) throw Error('weather'); return r.json();
+}
+async function findTown(t) {                              // {town, at}, or null if there is no such place
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encodeURIComponent(t)}`, {referrerPolicy:'no-referrer'}); if (!r.ok) throw Error('town');
+  const x = (await r.json())?.results?.[0]; return x && Number.isFinite(x.latitude) && Number.isFinite(x.longitude) ? {town:String(x.name).slice(0, 60), at:[Math.round(x.latitude*10)/10, Math.round(x.longitude*10)/10]} : null;
+}
+function spotOf() {
+  const c = cfg(me); if (c.town && Array.isArray(c.at) && c.at.length === 2 && c.at.every(Number.isFinite)) return {at:c.at, name:c.town};
+  const r = [...plan.runs, ...plan.extras].filter(r => r.log?.status === 'done' && typeof r.log.route === 'string').sort((x, y) => y.date - x.date)[0], q = r && Route.decode(r.log.route)[0];
+  return q && q.every(Number.isFinite) ? {at:q.map(x => Math.round(x*10)/10), name:'where you last ran'} : null;
+}
+function startOf(r) {                                    // '18:00', or '': the usual start time of that training day. A moved run keeps the time of its new day, or else of its own
+  const c = cfg(me), t = Array.isArray(c.times) ? c.times : [], at = d => t[c.days.indexOf(dow(d))]; if (!r || r.s?.[0] === 'R') return '';
+  const x = at(r.date) || (r.plan ? at(r.plan) : ''); return /^\d\d:\d\d$/.test(x || '') ? x : '';
+}
+function airFor(r) {                                      // {parts, name}, or null while there is nothing to show
+  if (!r || r.log?.status || r.date < today() || r.date > today() + 7) return null;
+  const race = r.s?.[0] === 'R' && Race.info(cfg(me)), p = race ? {at:[race.lat, race.lon], name:'at the race'} : spotOf(); if (!p) return {none:true};
+  const key = p.at.join(), old = () => air?.key === key ? air : null; if (!old()) try { const o = JSON.parse(store.get('tc-air')); if (o?.key === key) air = o; } catch {}
+  const ask = key + '|' + Math.floor(Date.now()/36e5);
+  if (ready() && airAsked !== ask && !(old() && Date.now() - air.t < 36e5)) { airAsked = ask; airAt(p.at).then(j => { air = {key, t:Date.now(), j}; store.set('tc-air', JSON.stringify(air)); drawNext(); drawAir(); }).catch(() => {}); }
+  const t = startOf(r); if (t && old()) {                  // the hours of the run itself, unless they have passed
+    const a = +t.slice(0, 2)*60 + +t.slice(3), b = Math.min(1439, a + (r.secs || 3600)/60), now = new Date(), q = r.date === today() && now.getHours()*60 + now.getMinutes() > b ? null : Race.hours(air.j, P.iso(r.date), Math.floor(a/60), Math.floor(b/60)); if (q) return {parts:[q], name:p.name, time:t};
+  }
+  const Q = old() ? Race.parts(air.j, P.iso(r.date), r.date === today() ? new Date().getHours() : 0) : []; return Q.length ? {parts:Q, name:p.name} : null;
+}
+const blow = d => d === null ? '' : `<i class="blow" style="transform:rotate(${(d + 180) % 360}deg)" aria-hidden="true">↑</i>`;   // points the way the wind blows
+const three = q => `<span class="wx1"><span><strong>${q.temp}</strong>temperature</span><span><strong>${q.mm} mm</strong>${q.when}</span><span><strong>${q.wind} km/h</strong>wind ${Race.compass(q.dir)} ${blow(q.dir)}</span></span>`;
+function drawAir() {
+  const b = $('air'); if (!b) return; const w = airFor(find(sel));
+  b.innerHTML = !w ? '' : w.none ? can() ? '<p class="note"><button class="link" type="button" data-town="1">Add your town to see the weather</button></p>' : ''
+    : `${w.time ? `<div class="air one">${three(Race.brief(w.parts))}</div>` : `<div class="air">${w.parts.map(x => `<div><span>${x.name}</span><b class="n">${Race.span(x.lo, x.hi)}</b><span>${x.mm} mm${x.snow ? ' snow' : ''}</span><span>${x.wind} km/h</span><span>${Race.compass(x.dir)} ${blow(x.dir)}</span></div>`).join('')}</div>`}<p class="osm">Forecast for ${w.time ? w.time + ', ' : ''}${esc(w.name)}, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-town]')) guard(() => { sheet(false); go('set'); const t = $('s-town'); t.closest('details').open = true; t.focus(); }); });
 function raceDay(r) {
   const c = cfg(me), k = Race.info(c), T = Math.round(r.p.rp*c.dist), B = Race.build(T, c.dist);
   return {c, k, B, T, start:k ? k.start : null};
@@ -325,9 +421,9 @@ function routeBox(k, B, cl) {
   const pin = (x, y, t, c = '') => `<g class="pin${c}" data-at="${Math.round(x)} ${Math.round(y)}">${t}</g>`;
   const dot = a => { const [x, y] = Race.spot(a.km); return pin(x, y, `<circle class="${a.k}" cx="${Math.round(x)}" cy="${Math.round(y)}" r="${a.k === 'gel' ? 12 : 9}"/>`); };
   const num = [5, 10, 15, 20, 25, 30, 35, 40].map(n => { const [x, y] = Race.spot(n), [u, v] = Race.spot(n - .3), [p, q] = Race.spot(n + .3), l = Math.hypot(p - u, q - v) || 1, s = [5, 20, 35].includes(n) ? -1 : 1; return pin(x, y, `<text x="${Math.round(x + (v - q)/l*34*s)}" y="${Math.round(y + (p - u)/l*34*s + 10)}">${n}</text>`); }).join('');
-  return `<section id="way2"><h2>The route</h2><p class="old">${k.note}</p><div class="mapbox"><svg class="map" viewBox="0 0 ${C.w} ${C.h}" role="img" aria-label="Map of the course"><path class="land" d="${C.land}"/><path class="road" d="${Race.line(0, B.dist)}"/><path class="run" id="ahead" d=""/>${k.climbs.map(([a, b]) => `<path class="up" d="${Race.line(a, b)}"/>`).join('')}<path class="was" id="behind" d=""/>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(dot).join('')}${num}${[[0, 'Start', 40, 58], [B.dist, 'Finish', -70, -6]].map(([n, t, dx, dy]) => { const [x, y] = Race.spot(n); return pin(x, y, `<text x="${Math.round(x + dx)}" y="${Math.round(y + dy)}">${t}</text>`); }).join('')}${k.marks.map(([n, x, y, u, v, w, on]) => `<g class="pin mk${on ? ' on' : ''}" data-at="${x} ${y}" data-mk="${n}">${n === 'Hallgrímskirkja' ? `<path d="M${x - 15},${y + 16}C${x - 6},${y + 10} ${x - 4},${y - 4} ${x},${y - 22}C${x + 4},${y - 4} ${x + 6},${y + 10} ${x + 15},${y + 16}Z"/>` : `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" transform="rotate(45 ${x} ${y})"/>`}<text x="${u}" y="${v}" style="text-anchor:${w}">${n}</text></g>`).join('')}<g class="pin" id="me2"><circle class="me" r="17"/></g></svg><button type="button" class="b grow" id="grow" aria-label="Enlarge the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>
+  return `<section id="way2"><h2>The route</h2><p class="old">${k.note}</p><div class="mapbox"><svg class="map" viewBox="0 0 ${C.w} ${C.h}" role="img" aria-label="Map of the course"><path class="land" d="${C.land}"/><path class="street" d="${C.roads}"/><path class="strip" d="${C.runways}"/><path class="road" d="${Race.line(0, B.dist)}"/><path class="run" id="ahead" d=""/>${k.climbs.map(([a, b]) => `<path class="up" d="${Race.line(a, b)}"/>`).join('')}<path class="was" id="behind" d=""/>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(dot).join('')}${num}${[[0, 'Start', 40, 58], [B.dist, 'Finish', -70, -6]].map(([n, t, dx, dy]) => { const [x, y] = Race.spot(n); return pin(x, y, `<text x="${Math.round(x + dx)}" y="${Math.round(y + dy)}">${t}</text>`); }).join('')}${k.marks.map(([n, x, y, u, v, w, on]) => `<g class="pin mk${on ? ' on' : ''}" data-at="${x} ${y}" data-mk="${n}">${n === 'Hallgrímskirkja' ? `<path d="M${x - 15},${y + 16}C${x - 6},${y + 10} ${x - 4},${y - 4} ${x},${y - 22}C${x + 4},${y - 4} ${x + 6},${y + 10} ${x + 15},${y + 16}Z"/>` : `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" transform="rotate(45 ${x} ${y})"/>`}<text x="${u}" y="${v}" style="text-anchor:${w}">${n}</text></g>`).join('')}<g class="pin" id="me2"><circle class="me" r="17"/></g></svg><button type="button" class="b grow" id="grow" aria-label="Enlarge the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>
 <div class="prof"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="hill" d="M0,${H}L${prof(0, B.dist)}L${W},${H}Z"/>${k.climbs.map(([a, b]) => `<path class="up" d="M${hx(a)},${H}L${prof(a, b)}L${hx(b)},${H}Z"/>`).join('')}</svg>${A.filter(a => a.k === 'gel' || a.k === 'aid').map(a => `<i class="${a.k}" style="left:${a.km/B.dist*100}%"></i>`).join('')}<em id="here"></em><b class="grip" id="grip"></b><input type="range" id="along" min="0" max="${B.dist}" step="0.1" value="${spotKm}" aria-label="Position on the course"></div>
-<div class="leg2"><span class="gel">Gel</span><span class="aid">Water, about</span><span class="up">Climb</span><span class="see">Landmark</span></div>
+<div class="leg2"><span class="gel">Gel</span><span class="aid">Water, about</span><span class="up">Climb</span><span class="see">Landmark</span></div><p class="osm">Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
 <div class="now2" aria-live="off"><div class="fig"><b class="n" id="n-km"></b><b class="n t" id="n-left"></b></div><p class="pace" id="n-time"></p><p id="n-do"></p></div></section>
 <section><details class="fs"><summary>Point by point</summary><ol class="pts">${A.map(a => `<li><button type="button" class="${a.k}" data-km="${a.km}"><span class="n">${a.km > 42 ? '42.2' : a.km === 21.0975 ? '21.1' : kmf(a.km)}</span><span><b>${a.t}</b>${a.x ? `<small>${a.x}</small>` : ''}</span><span class="tm">${P.hms(B.at(a.km))}<small>${kmf(Math.max(0, B.dist - a.km))} km left</small></span></button></li>`).join('')}</ol></details>`;
 }
@@ -412,27 +508,29 @@ function drawPanel() {
   const isNew = String(sel).startsWith('new:'), r = isNew ? {id:sel, date:+sel.slice(4), extra:true, title:'Extra run', notes:[], km:0} : find(sel);
   if (!r) return;
   const l = r.log || {}, L = r.s?.[0], g = cfg(me).gear;
-  let h = `<div class="sh"><i class="grab"></i><button class="b" id="close" type="button" data-close="1">Close</button><p class="when">${long(r.date)}${r.w > 0 && !r.extra ? ' · week ' + r.w : ''}</p></div><h2>${esc(r.title)}</h2>`;
+  let h = `<div class="sh"><i class="grab"></i><button class="b" id="close" type="button" data-close="1">Close</button><p class="when">${long(r.date)}${!l.status && !isNew && startOf(r) ? ', ' + startOf(r) : ''}${r.w > 0 && !r.extra ? ' · week ' + r.w : ''}</p></div><h2>${esc(r.title)}</h2>`;
   if (r.eased && !r.notes.includes(r.eased)) r.notes.push(r.eased);
   const loud = r.notes.filter(n => /pain/.test(n)), quiet = r.notes.filter(n => !/pain/.test(n));   // pain advice is never folded away
   if (r.plan && r.plan !== r.date) quiet.unshift(`${l.status === 'done' ? 'Planned for' : 'Moved from'} ${long(r.plan)}.`);
-  if (!r.extra) h += `<div class="fig"><b class="n">${kmf(r.km)} km</b><b class="n t">about ${dur(r.secs)}</b></div><p class="pace">${esc(r.pace)}</p>`;
+  if (!r.extra) h += `<div class="fig"><b class="n">${kmf(r.km)} km</b><b class="n t">about ${dur(r.secs)}</b></div><p class="pace">${esc(r.pace)}</p><div id="air"></div>`;
   h += loud.map(n => `<p class="note"><strong>${esc(n)}</strong></p>`).join('');
-  if (!r.extra) h += `<dl><dt>Goal</dt><dd>${esc(r.aim)}</dd><dt>Gear</dt><dd>${esc(r.gear.join(', '))}</dd></dl>${quiet.map(n => `<p class="note">${esc(n)}</p>`).join('')}`;
+  const info = r.extra ? '' : `<details id="about"><summary>Goal and gear</summary><dl><dt>Goal</dt><dd>${esc(r.aim)}</dd><dt>Gear</dt><dd>${esc(r.gear.join(', '))}</dd></dl>${quiet.map(n => `<p class="note">${esc(n)}</p>`).join('')}</details>`;
   if (l.status) h += `<div class="res"><p class="note"><strong>${l.status === 'skipped' ? 'Skipped' : 'Done'}</strong>${l.status === 'done' ? ': ' + kmf(l.km) + ' km' + (l.sec ? ` in ${P.hms(l.sec)}, ${P.mmss(l.sec/l.km)}/km` : '') + (l.hr ? `, ${+l.hr} bpm` : '') + (l.check ? `. ${L === 'K' ? 10 : 5} km in ${P.mmss(l.check)}` : '') : ''}${l.effort ? '. Felt ' + ({easy:'easy', right:'right', hard:'too hard'}[l.effort] || '') : ''}${l.pain ? '. Pain' : ''}${l.src ? '. From Garmin' : ''}${l.note ? '<br>' + esc(l.note) : ''}</p>` + compare(r) + heart(r) + laps(r) + '</div>';
+  if (l.status === 'done') h += '<div id="cheer"></div>';
   if ('CK'.includes(L || '-') && l.status === 'done' && !l.check) h += `<p class="note"><strong>Add your ${L === 'K' ? 10 : 5} km time below.</strong> The plan needs it.</p>`;
   if (L === 'R' && !l.status) h += '<button class="b p" type="button" data-race="1" style="margin-bottom:16px">Race day plan</button>';
   if (!isNew) h += togetherBox(r);
+  h += info;
   if (can()) {
-    const shoe = l.shoe || r.shoe || 1, ahead = r.date > today() && !l.status, saved = l.status === 'skipped' || l.effort && !('CK'.includes(L || '-') && !l.check), ex = t => phone.matches ? t.replace(/:/g, '.') : t;
+    const shoe = l.shoe || r.shoe || 1, ahead = r.date >= today() && !l.status && !isNew, saved = l.status === 'skipped' || l.effort && !('CK'.includes(L || '-') && !l.check), ex = t => phone.matches ? t.replace(/:/g, '.') : t;
     h += `<details id="log" ${ahead || saved ? '' : 'open'}><summary>${saved ? 'Edit result' : 'Log run'}</summary><form id="form" novalidate><div class="act" style="margin:0 0 6px"><label class="b up">${l.src ? 'Replace Garmin file' : 'Upload Garmin file'}<input type="file" id="g-one" accept=".tcx,.csv,.zip"></label></div><p class="err" id="upmsg" role="alert"></p><p class="hint">TCX or CSV from Garmin Connect. <button class="link" type="button" data-garmin="1">How to</button></p><div class="two"><label>Date<input type="date" id="f-date" max="${P.iso(today())}" value="${P.iso(Math.min(r.date, today()))}"></label><label>Distance, km<input id="f-km" inputmode="decimal" value="${esc(l.km ?? (r.km ? kmf(r.km) : ''))}"></label><label>Time (${ex('1:11:04')})<input id="f-time" inputmode="decimal" value="${l.sec ? P.hms(l.sec).replace(/^0:/, '') : ''}"></label>${'CK'.includes(L || '-') ? `<label>${L === 'K' ? 10 : 5} km time (${ex(L === 'K' ? '50:00' : '24:00')})<input id="f-check" inputmode="decimal" value="${l.check ? P.mmss(l.check) : ''}"></label>` : ''}<label>Felt<select id="f-effort">${[['','Choose'],['easy','Easy'],['right','About right'],['hard','Too hard']].map(([v, t]) => `<option value="${v}" ${v === (l.effort || '') ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
 <label class="ck"><input type="checkbox" id="f-pain" ${l.pain ? 'checked' : ''}>Pain changed how I ran</label>${r.extra ? `<label class="ck"><input type="checkbox" id="f-test" ${l.test ? 'checked' : ''}>Race or all-out test</label>` : ''}
 <details ${l.note ? 'open' : ''}><summary>${g.fast ? 'Shoes and note' : 'Note'}</summary>${g.fast ? `<label>Shoes<select id="f-shoe"><option value="1" ${shoe === 1 ? 'selected' : ''}>${esc(g.shoe)}</option><option value="2" ${shoe === 2 ? 'selected' : ''}>${esc(g.fast)}</option></select></label>` : ''}<label>Note, visible to both<textarea id="f-note" rows="2" maxlength="500">${esc(l.note)}</textarea></label></details>
 <div class="act"><button class="b p" type="submit">Save</button>${r.extra ? '' : '<button class="b" type="button" data-do="skip">Skipped</button>'}${l.status ? `<button class="b" type="button" data-do="clear">${r.extra ? 'Delete' : 'Clear'}</button>` : ''}</div></form></details>`;
     if (!r.extra && !l.status && L !== 'R') h += `<details id="mv"><summary>Move</summary><label>New date, up to 6 days away<input type="date" id="f-move" min="${P.iso(r.plan - 6)}" max="${P.iso(r.plan + 6)}" value="${P.iso(r.date)}"></label><button class="b" type="button" data-do="move" style="margin-bottom:20px">Move run</button></details>`;
   }
-  if (soft && h === shown && $('panel').firstChild) return;
-  shown = h; $('panel').innerHTML = h;
+  if (!(soft && h === shown && $('panel').firstChild)) { shown = h; $('panel').innerHTML = h; }
+  drawAir(); drawCheer();
 }
 const RADIO = [['faster','Faster target','You confirm each new target.'],['relax','Easier training','Fewer fast sessions, same target.'],['mix','Mix','Half and half.']];
 function drawSettings(c) {
@@ -440,10 +538,10 @@ function drawSettings(c) {
   const opt = (id, l, o, v) => `<label>${l}<select id="s-${id}">${o.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const days = DOW.map((d, i) => [i, d]), top = Math.max(0, ...Object.values(S[me]).map(l => l.hx || 0));
   $('settings').innerHTML = `<form id="sform" novalidate>
-<details class="fs" open><summary>Race and target</summary><fieldset aria-label="Race and target">${f('name', 'Name', c.name, 'maxlength="30"')}${f('race', 'Race', c.race, 'maxlength="60"')}${f('date', 'Race date', c.date, 'type="date"')}${opt('dist', 'Distance', [[42.195,'Marathon'],[21.0975,'Half marathon']], c.dist)}${f('target', 'Target time (3:50:00)', P.hms(c.target))}</fieldset></details>
+<details class="fs" open><summary>Race and target</summary><fieldset aria-label="Race and target">${f('name', 'Name', c.name, 'maxlength="30"')}${f('town', 'Town, for the weather', c.town || '', 'maxlength="60"')}${f('race', 'Race', c.race, 'maxlength="60"')}${f('date', 'Race date', c.date, 'type="date"')}${opt('dist', 'Distance', [[42.195,'Marathon'],[21.0975,'Half marathon']], c.dist)}${f('target', 'Target time (3:50:00)', P.hms(c.target))}</fieldset></details>
 <details class="fs" open><summary>Your colour</summary><fieldset aria-label="Your colour"><div class="sw">${COLORS.map(([n, x]) => `<label><input type="radio" name="accent" value="${x}" aria-label="${n}" title="${n}${x === colorOf(other()) ? ', taken' : ''}" ${x === colorOf(me) ? 'checked' : ''} ${x === colorOf(other()) ? 'disabled' : ''}><span style="--c:${x}"></span></label>`).join('')}</div><p class="hint w" style="margin:10px 0 0">Dimmed: taken by ${esc(nameOf(other()))}</p></fieldset></details>
 <details class="fs"><summary>When ahead of target</summary><fieldset aria-label="When you’re ahead of your target"><div class="w">${RADIO.map(([k, t, d]) => `<label class="rad"><input type="radio" name="mode" id="s-mode-${k}" value="${k}" ${c.mode === k ? 'checked' : ''}><span><b>${t}</b>${d}</span></label>`).join('')}</div></fieldset></details>
-<details class="fs"><summary>Training weeks</summary><fieldset aria-label="Starting level and weeks">${f('start', 'Training starts', c.start, 'type="date"')}${f('startKm', 'Current km per week', c.startKm, dec)}${f('longest', 'Longest recent run, km', c.longest, dec)}${f('peak', 'Km in the biggest week', c.peak, dec)}${opt('d0', 'Faster session on', days, c.days[0])}${opt('d1', 'Medium run on', days, c.days[1])}${opt('d2', 'Long run on', days, c.days[2])}${opt('fourth', 'Easy fourth run', [[0,'No'],[20,'In the last 14 weeks'],[1,'Every week']], c.fourth)}${f('commute', 'Commute run, km (0 for none)', c.commute, dec)}</fieldset></details>
+<details class="fs"><summary>Training weeks</summary><fieldset aria-label="Starting level and weeks">${f('start', 'Training starts', c.start, 'type="date"')}${f('startKm', 'Current km per week', c.startKm, dec)}${f('longest', 'Longest recent run, km', c.longest, dec)}${f('peak', 'Km in the biggest week', c.peak, dec)}<div class="when2">${opt('d0', 'Faster session on', days, c.days[0])}${f('t0', 'Start time', c.times?.[0] || '', 'type="time" aria-label="Start time, faster session"')}</div><div class="when2">${opt('d1', 'Medium run on', days, c.days[1])}${f('t1', 'Start time', c.times?.[1] || '', 'type="time" aria-label="Start time, medium run"')}</div><div class="when2">${opt('d2', 'Long run on', days, c.days[2])}${f('t2', 'Start time', c.times?.[2] || '', 'type="time" aria-label="Start time, long run"')}</div>${opt('fourth', 'Easy fourth run', [[0,'No'],[20,'In the last 14 weeks'],[1,'Every week']], c.fourth)}${f('commute', 'Commute run, km (0 for none)', c.commute, dec)}</fieldset></details>
 <details class="fs" id="hrset"><summary>Heart rate</summary><fieldset aria-label="Heart rate">${f('hrMax', 'Maximum heart rate, bpm (optional)', c.hrMax || '', 'inputmode="numeric"')}<p class="hint w" style="margin:10px 0 0">The highest you have really reached, for example in an all-out 5 km. A rough value is fine for a start. Age formulas can be far off. The app uses it to tell easy runs from hard ones.${top ? ` Highest in your saved runs: ${top} bpm.` : ''}</p></fieldset></details>
 <details class="fs"><summary>Gear</summary><fieldset aria-label="Equipment">${f('shoe', 'Everyday shoes', g.shoe, 'maxlength="40"')}${f('shoeKm', 'Km already on them', g.shoeKm, dec)}${f('fast', 'Faster shoes (optional)', g.fast, 'maxlength="40"')}${f('fastKm', 'Km already on those', g.fastKm, dec)}${f('fastFrom', 'Use the faster shoes from', g.fastFrom, 'type="date"')}${f('watch', 'Watch', g.watch, 'maxlength="40"')}<label class="ck w"><input type="checkbox" id="s-vest" ${g.vest ? 'checked' : ''}>I have a running vest</label></fieldset></details>
 ${can() ? '<details class="fs"><summary>Import runs</summary><fieldset aria-label="Import past runs"><div class="w"><p style="margin:0 0 10px">Garmin activity list as CSV, or TCX files. <button class="link" type="button" data-garmin="1">Connect Garmin</button></p><p class="err" id="upmsg" role="alert"></p><label class="b up">Choose files<input type="file" id="g-many" accept=".tcx,.csv,.zip" multiple></label></div></fieldset></details>' : ''}
@@ -508,7 +606,7 @@ function sheet(on) {
   if (on) p.scrollTop = 0;
   try { if (on && !was) history.pushState({sheet:1}, ''); if (!on && was && history.state?.sheet) history.back(); } catch {}
 }
-function pick(id) { guard(() => { sel = id; msg(''); draw(); sheet(true); if (phone.matches) $('panel').focus({preventScroll:true}); }); }
+function pick(id) { guard(() => { sel = id; picked = me + id; msg(''); const isNew = noted(); draw(); sheet(true); if (phone.matches) $('panel').focus({preventScroll:true}); if (isNew) $('cheer')?.scrollIntoView({block:'center'}); }); }
 function shut() { guard(() => { sheet(false); draw(); document.querySelector('#grid [aria-pressed=true]')?.focus({preventScroll:true}); }); }
 addEventListener('popstate', () => { if (!isOpen()) return; if (dirty) try { history.pushState({sheet:1}, ''); } catch {} shut(); });
 // Drag the top of the sheet down to close it
@@ -524,7 +622,7 @@ const go = v => { view = v; if (v !== 'home') kept[me] = v; dirty = false; draw(
 
 // Each runner's page remembers its own view; tapping the open page again leads back to the calendar.
 const kept = {a:'cal', b:'cal'};
-$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; guard(() => { msg(''); if (b.dataset.v) return go('home'); const p = b.dataset.p, again = view !== 'home' && p === me; if (p !== me) sel = null; me = p; store.set('tc-me', me); go(again ? 'cal' : kept[p]); }); };
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; guard(() => { msg(''); if (b.dataset.v) return go('home'); const p = b.dataset.p, again = view !== 'home' && p === me; if (p !== me) sel = null; me = p; store.set('tc-me', me); const n = unseen().find(h => h.who === p); if (!n) return go(again ? 'cal' : kept[p]); ym = clampYm(ymOf(doneRun(p, n.id).date)); go('cal'); document.querySelector('#grid .fresh')?.scrollIntoView({block:'center'}); }); };
 $('sub').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v && v !== view) guard(() => { msg(''); go(v); }); };
 $('home').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -551,7 +649,7 @@ $('offer').onclick = async e => {
   const patch = a === 'accept' ? {target:j.propose, seen:j.key} : a === 'fourth' ? {fourth:20, seen:j.key} : {seen:j.key};
   guard(() => write([person(patch)], 'Saved.', true));
 };
-$('panel').addEventListener('input', e => { if (e.target.id !== 'f-join' && e.target.type !== 'file') dirty = true; });
+$('panel').addEventListener('input', e => { if (e.target.id === 'say') { drafts[me + sel] = e.target.value; return; } if (e.target.id !== 'f-join' && e.target.type !== 'file') dirty = true; });
 $('panel').addEventListener('change', e => { if (e.target.id !== 'f-join') return; const on = e.target.checked; if (dirty) { e.target.checked = !on; return msg('Save this run first, then change this.'); } write([togJob(find(sel).date, on)], on ? 'Planned together.' : 'No longer together.'); });
 function runVals() {
   const km = parseFloat($('f-km').value.replace(',', '.')), run = find(sel), ck = run?.s?.[0] === 'K' ? 10 : 5, raw = $('f-time').value.trim(), craw = $('f-check')?.value.trim();
@@ -619,9 +717,11 @@ $('settings').addEventListener('submit', async e => {
   if (!valid(setErrs(), ['name','race','date','target','start','startKm','longest','peak','d0','d1','d2','hrMax'].map(i => 's-' + i))) return;
   const {v, n, dist, target, days} = setVals();
   const old = cfg(me), num0 = i => n(i) > 0 ? n(i) : 0;
-  const c = {setup:1, accent:document.querySelector('[name=accent]:checked')?.value || colorOf(me), name:v('name'), race:v('race'), date:v('date'), dist, target, mode:document.querySelector('[name=mode]:checked').value, start:v('start'), startKm:n('startKm'), longest:n('longest'), peak:n('peak'), days, fourth:+v('fourth'), commute:num0('commute'), hrMax:Math.round(num0('hrMax')),
+  const c = {setup:1, accent:document.querySelector('[name=accent]:checked')?.value || colorOf(me), name:v('name'), race:v('race'), date:v('date'), dist, target, mode:document.querySelector('[name=mode]:checked').value, start:v('start'), startKm:n('startKm'), longest:n('longest'), peak:n('peak'), days, times:['t0', 't1', 't2'].map(v), fourth:+v('fourth'), commute:num0('commute'), hrMax:Math.round(num0('hrMax')),
     gear:{shoe:v('shoe'), shoeKm:num0('shoeKm'), fast:v('fast'), fastKm:num0('fastKm'), fastFrom:v('fastFrom'), watch:v('watch'), vest:$('s-vest').checked}};
   if (old.seen && old.target === target) c.seen = old.seen;
+  const t = v('town'); if (t && t === old.town && old.at) Object.assign(c, {town:t, at:old.at});
+  else if (t) { msg('Looking up the town…'); let x; try { x = await findTown(t); } catch { return msg('The town couldn’t be looked up. Check your connection, or leave it empty.'); } if (!x) { mark('s-town', 'No such place found. Try the nearest larger town.'); $('s-town').focus(); return msg(''); } Object.assign(c, x); }
   await write([personJob(me, c)], 'Saved. Plan updated.');
 });
 
