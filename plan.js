@@ -20,9 +20,9 @@ const Plan = (() => {
     [[4,E],[4,E],[5,E]], [[4,E],[5,E],[6,E]], [[5,E],[5,E],[7,E]], [[4,E],[4,E],[6,E]],
     [[5,S(4)],[6,E],[8,E]], [[6,S(4)],[6,E],[9,E]], [[6,S(6)],[7,E],[10,E]], [[5,S(4)],[5,E],[8,E]],
     [[7,T('3 × 1 km',3)],[7,E],[11,E]], [[7,T('4 × 1 km',4)],[8,E],[12,E]], [[8,T('2 × 2 km',4)],[8,E],[13,E]],
-    [[7,['C']],[7,E],[10,E]], [[8,T('3 × 1.5 km',4.5)],[13,E],[12,E]], [[8,T('2 × 2.5 km',5)],[13,E],[14,E]],
-    [[8,I('5 × 800 m',4)],[13,E],[16,E]], [[7,S(6)],[8,E],[12,E]],
-    [[9,T('2 × 3 km',6)],[13,M('the last 3 km',3)],[17,E]], [[6,T('2 km',2)],[4,E],[21.1,['H']]],
+    [[7,['C']],[5,E],[14,E]], [[8,T('3 × 1.5 km',4.5)],[9,E],[15,E]], [[8,T('2 × 2.5 km',5)],[13,E],[16.5,E]],
+    [[8,I('5 × 800 m',4)],[13,E],[18,E]], [[9,T('2 × 3 km',6)],[10,M('the last 3 km',3)],[19.5,E]],
+    [[8,S(6)],[8,M('the last 3 km',3)],[14,E]], [[6,T('2 km',2)],[4,E],[21.1,['H']]],
     [[5,E],[8,E],[14,E]], [[8,I('5 × 800 m',4)],[13,M('4 km',4)],[18,E]], [[9,T('3 × 2 km',6)],[13,M('5 km',5)],[20,E]],
     [[8,S(6)],[9,E],[14,E]], [[9,I('5 × 1 km',5)],[13,M('6 km',6)],[22,E]], [[9,T('2 × 3 km',6)],[13,E],[24,M('the last 6 km',6)]],
     [[10,T('3 × 2 km',6)],[13,M('7 km',7)],[26,E]], [[12,['K']],[9,E],[18,E]], [[10,I('6 × 1 km',6)],[13,M('8 km',8)],[28,E]],
@@ -30,9 +30,10 @@ const Plan = (() => {
     [[9,T('5 × 1 km',5)],[10,E],[20,M('8 km',8)]], [[7,M('3 km',3)],[8,E],[13,E]], [[6,M('2 km',2)],[3,E],[42.2,['R']]]
   ];
   const HTPL = TPL.slice(0, 19);                                             // half marathon: weeks 1–18
+  [[[7,['C']],[7,E],[10,E]], [[8,T('3 × 1.5 km',4.5)],[13,E],[12,E]], [[8,T('2 × 2.5 km',5)],[13,E],[14,E]], [[8,I('5 × 800 m',4)],[13,E],[16,E]], [[7,S(6)],[8,E],[12,E]]].forEach((w, i) => { HTPL[12 + i] = w; });
   HTPL[17] = [[7,T('2 × 2 km',4)],[8,M('the last 2 km',2)],[12,E]];
   HTPL[18] = [[6,M('2 km',2)],[3,E],[21.1,['R']]];
-  const LIGHT = new Set([4,8,12,16,18,19,22,26,29,31,32,33]);
+  const LIGHT = new Set([4,8,12,17,18,19,22,26,29,31,32,33]);
   const FIX = 'CKHR', isFix = s => FIX.includes(s[0]), isHard = s => 'TIM'.includes(s[0]);
   const SLOT = ['q','m','l'];
 
@@ -62,7 +63,7 @@ const Plan = (() => {
       if (i > 1) want = Math.min(want, Math.max(c.startKm, best4(vol, i))*1.15 + 1.5);
       const f = Math.max(.1, (want - fixed)/rest), wk = [];
       row.forEach(([km0, s0], j) => {
-        let s = hold ? E : s0, km = isFix(s) ? km0 : Math.max(3, Math.round(km0*f)), d = mon + c.days[j];
+        let s = hold ? E : s0, km = isFix(s) ? km0 : Math.max(3, km0 % 1 ? Math.round(km0*f*2)/2 : Math.round(km0*f)), d = mon + c.days[j];
         if (j === 2 && !isFix(s)) km = Math.min(km, half ? 20 : 32, Math.max(5, Math.round(best4(lng, i) + 3)));
         if (t === R) { if (s[0] === 'R') d = race; else if (j === 1) d = race - 2; else d = Math.min(d, race - 4); if (j < 2) km = Math.min(km, km0 + 2); }
         if (isHard(s) && j === 2 && (s[2] > km/2 || (t === 28 && km !== 30))) { const q = Math.round(km*.4); s = M(`${q} km near the end`, q); }
@@ -70,10 +71,10 @@ const Plan = (() => {
         if (j === 1 && c.commute && Math.abs(km - c.commute) <= 1) km = c.commute;
         wk.push({id:iso(mon) + '-' + SLOT[j], w:i, t, slot:SLOT[j], date:d, km, s, hold});
       });
-      if (c.fourth && t >= c.fourth && t < R - 2 && !wk.some(r => 'HR'.includes(r.s[0]))) {
+      if (c.fourth && t >= c.fourth && t < (half ? R - 2 : R - 1) && !wk.some(r => 'HR'.includes(r.s[0]))) {
         const free = [0,1,2,3,4,5,6].filter(x => !c.days.includes(x));
         const x = free.find(x => x === (c.days[0] + 1) % 7) ?? free[0];
-        wk.push({id:iso(mon) + '-a', w:i, t, slot:'a', date:mon + x, km:Math.max(4, Math.min(8, Math.round(5*k))), s:E});
+        wk.push({id:iso(mon) + '-a', w:i, t, slot:'a', date:mon + x, km:Math.max(4, Math.min(9, Math.round((t > 20 && t < 31 ? 7 : 5)*k))), s:E});
       }
       vol[i] = sum(wk.filter(r => r.slot !== 'a').map(r => r.km)); lng[i] = Math.max(...wk.map(r => r.km));
       out.push(...wk);
@@ -159,8 +160,8 @@ const Plan = (() => {
         const cap = Math.max(13, miss ? best4(actual, w)*[1, 1, .8, .65][Math.min(miss, 3)] : best4(actual, w)*1.15 + 1);
         const capBase = Math.max(13, best4(bw, w)*1.15 + 1);                  // what the original plan was allowed
         if (cap < capBase - .5 && total > cap + .5) f = cap/total;
-        const lc = best4(longest, w) + 3;
-        if (lc < best4(bl, w) + 3 - .5) longCap = lc;
+        const step = x => Math.max(x + 1.5, x*1.1), lc = step(best4(longest, w));   // about 10% at a time: bigger jumps in one run went with more injuries (Frandsen 2025)
+        if (lc < step(best4(bl, w)) - .5) longCap = lc;
         if (f < 1) say(rs[0].plan, miss ? `Week ${w} drops to about ${Math.round(cap)} km because you missed most of ${miss === 1 ? 'the week before' : `the ${miss} weeks before`}.`
           : `Week ${w} drops to about ${Math.round(cap)} km, a safe step up from what you ran in the last four weeks.`);
       }
@@ -169,8 +170,8 @@ const Plan = (() => {
         if (!isFix(r.s)) {
           if (f < 1) r.km = Math.max(3, Math.round(r.km*f));
           if (r.slot === 'l' && r.km > longCap) {
-            r.km = Math.max(4, Math.round(longCap));
-            say(r.plan, `The long run in week ${w} is ${r.km} km instead of ${r.was.km}, at most 3 km more than your longest recent run.`);
+            r.km = Math.max(4, Math.floor(longCap*2 + .01)/2);
+            say(r.plan, `The long run in week ${w} is ${r.km} km instead of ${r.was.km}, a safe step up from your longest recent run.`);
           }
           const hurt = Object.entries(logs).some(([id, l]) => { const d = l.date ? num(l.date) : ids.get(id)?.date; return l.pain && d < r.date && d >= r.date - 7; });
           const tired = ran.filter(x => x.d < r.date && x.d >= r.date - 10 && !isFix(x.r.s) && !x.l.test && x.l.effort === 'hard').length >= 2;
@@ -252,8 +253,9 @@ const Plan = (() => {
     r.title = L === 'R' ? c.race : L === 'H' ? 'Half marathon check' : L === 'C' ? '5 km check' : L === 'K' ? '10 km check' :
       L === 'T' ? `Threshold ${t}` : L === 'I' ? `Intervals ${t}` : L === 'M' ? `${race}, ${t}` : L === 'S' ? `Easy + ${t} strides` : r.slot === 'l' && r.w ? 'Long run, easy' : 'Easy run';
     const need = d => c.target*Math.pow(d/c.dist, 1.06);
+    const sure = (c.target - 600)*Math.pow(HALF/c.dist, 1.06) + 30;            // a half this fast still fits the target with the cautious 10 minutes added
     r.pace = L === 'R' ? `First 5 km at ${rng(p.rp + 3, p.rp + 8)}, then ${rng(p.rp - 2, p.rp)}/km` :
-      L === 'H' ? `As hard as you can sustain. Your target needs about ${hms(need(HALF))} or faster` :
+      L === 'H' ? `As hard as you can sustain. ${hm(sure)} or faster supports your target, ${hm(need(HALF))} makes it a stretch` :
       L === 'C' ? `2 km easy, then 5 km hard and even. Your target needs about ${mmss(need(5))}` :
       L === 'K' ? `2 km easy, then 10 km hard and even. Your target needs about ${mmss(need(10))}` :
       L === 'T' ? `${t} at ${rng(...p.T)}/km, comfortably hard. The rest at ${easy}` :
@@ -271,9 +273,14 @@ const Plan = (() => {
       L === 'S' ? 'Easy distance, with short strides to keep your legs quick.' : r.w === 0 ? 'Start gently, and finish feeling you could do more.' :
       r.t === base.R ? 'Loosen your legs before the race.' : r.t > base.R - 3 ? 'Stay fresh while the training sinks in.' :
       r.slot === 'l' ? 'Build endurance. Being able to talk matters more than pace.' : early ? 'Make running a habit, without injury.' : 'Add distance without adding fatigue.';
+    // Race fuelling is built up over the season, counted with 25 g of carbohydrate per gel
+    if (r.km >= 14 && !'HR'.includes(L)) {
+      const each = r.t < 19 ? 40 : r.t < 25 ? 30 : 25, n = Math.max(1, Math.floor((r.secs/60 - 15)/each));
+      r.gels = n; r.fuel = n === 1 ? `1 gel after ${each} minutes, to get used to it.` : `A gel every ${each} minutes, ${n} in total. About ${Math.round(150/each)*10} g of carbohydrate an hour.`;
+    }
     const a = [r.shoe === 2 ? g.fast : g.shoe, g.watch], long = r.km >= 14 && !'HR'.includes(L);
     if (r.commute && g.vest) a.push('Vest for phone, keys and a layer');
-    if (long) a.push(g.vest ? 'Vest with water' : 'Water', 'Gels');
+    if (long) a.push(g.vest ? 'Vest with water' : 'Water', r.gels === 1 ? '1 gel' : r.gels + ' gels');
     if ('HR'.includes(L)) a.push('Gels');
     r.gear = a.filter(Boolean);
     if (r.commute) r.notes.push('Run the commute one way, ideally home from work.');
@@ -290,13 +297,14 @@ const Plan = (() => {
   const BLANK = {name:'Runner', race:'Marathon', date:'2027-08-21', dist:42.195, target:14400, mode:'mix', start:'2027-01-04', startKm:15, longest:6, peak:53, days:[1,4,6], times:['','',''], fourth:0, commute:0, hrMax:0, gear:{shoe:'Running shoes', shoeKm:0, fast:'', fastKm:0, fastFrom:'', watch:'Watch', vest:false}};
   // Each runner's starting setup. Anything saved in Settings wins over it.
   const SETUP = {
-    a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
-    b: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 0, "name": "Manuel", "commute": 0, "gear": {"fast": "", "fastFrom": "", "fastKm": 0, "shoe": "Everyday shoes", "shoeKm": 0, "vest": false, "watch": "Garmin watch"}}
+    a: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 20, "name": "Raphael", "commute": 13, "gear": {"fast": "Lighter pair", "fastFrom": "2027-04-26", "fastKm": 0, "shoe": "Glycerin Max 2", "shoeKm": 8, "vest": true, "watch": "Garmin Instinct 2"}},
+    b: {"race": "Reykjavik Marathon", "date": "2027-08-21", "dist": 42.195, "target": 13800, "mode": "mix", "start": "2027-01-01", "startKm": 13, "longest": 5, "peak": 53, "days": [1, 4, 6], "fourth": 20, "name": "Manuel", "commute": 0, "gear": {"fast": "", "fastFrom": "", "fastKm": 0, "shoe": "Everyday shoes", "shoeKm": 0, "vest": false, "watch": "Garmin watch"}}
   };
   // Before the setup was built in, the form saved its placeholders too. Those don't count; from now on a save is marked (setup:1) and counts in full.
   const unset = (v, blank) => Object.fromEntries(Object.entries(v).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(blank[k])));
   function settings(who, saved) {
-    const v = saved || {}, k = v.setup ? x => x : unset;
+    const v = {...saved}, k = v.setup ? x => x : unset;
+    if (!(v.setup > 1) && !v.fourth) delete v.fourth;                          // saved before the fourth run became part of the plan: that “No” was only the old default
     return {...BLANK, ...SETUP[who], ...k(v, BLANK), name:v.name && v.name !== BLANK.name ? v.name : SETUP[who].name, gear:{...BLANK.gear, ...SETUP[who].gear, ...k(v.gear || {}, BLANK.gear)}};
   }
 

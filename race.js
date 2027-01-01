@@ -22,12 +22,12 @@ const Race = (() => {
     links:[['Programme', 'https://www.rmi.is/en/program'], ['Course map', 'https://www.rmi.is/en/race-map']]}];
   // start: 08:15, the group for competition tickets, the only kind sold for the marathon (Raphael, 1 January 2027). Starting in another group makes the run invalid.
   const info = c => KNOWN.find(k => k.test(c)) || null;
-  const SLOW = 5, GEL = 1800;                              // first 5 km 5 s/km slower; a gel every 30 minutes, the last at least 25 minutes before the finish
+  const SLOW = 5;                              // first 5 km 5 s/km slower; a gel every 25 minutes in a marathon and 30 in a shorter race, the last at least 25 minutes before the finish
   function build(T, dist) {
     const rp = T/dist, first = rp + SLOW, rest = (T - 5*first)/(dist - 5), at = k => k <= 5 ? k*first : 5*first + (k - 5)*rest, km = t => t <= 5*first ? t/first : 5 + (t - 5*first)/rest;
     const marks = []; for (let k = 5; k < dist - 1; k += 5) marks.push(k); if (dist > 30) marks.push(21.0975); marks.push(dist); marks.sort((a, b) => a - b);
-    const gels = []; for (let t = GEL; t <= T - 1500; t += GEL) gels.push({t, km:km(t)});
-    return {T, dist, first, rest, at, gels, rows:marks.map(k => ({km:k, t:at(k), name:k === dist ? 'Finish' : k > 21 && k < 22 ? 'Half' : k + ' km'}))};
+    const gel = dist > 30 ? 1500 : 1800, gels = []; for (let t = gel; t <= T - 1500; t += gel) gels.push({t, km:km(t)});
+    return {T, dist, first, rest, at, gels, each:gel/60, rows:marks.map(k => ({km:k, t:at(k), name:k === dist ? 'Finish' : k > 21 && k < 22 ? 'Half' : k + ' km'}))};
   }
   // The course, place by place
   let C; const course = () => C ||= (() => { const c = typeof Course !== 'undefined' ? Course : require('./course.js'); return {w:c.w, h:c.h, land:c.land, roads:c.roads, runways:c.runways, p:c.path.split(' ').map(x => x.split(',').map(Number)), high:c.high.split(',').map(Number)}; })();
