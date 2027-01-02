@@ -212,7 +212,8 @@ const Plan = (() => {
         describe(r, c, base);
         out.push(r);
       }
-      const val = r => r.log?.status === 'skipped' ? 0 : r.log?.status === 'done' ? (r.log.km ?? r.km) : r.km;
+      const val = r => r.log?.status === 'skipped' ? (r.slot === 'a' ? r.km : 0) :   // the fourth run is optional: skipping it changes nothing else
+        r.log?.status === 'done' ? (r.log.km ?? r.km) : r.km;
       const ex = extras.filter(x => x.date >= base.start && (x.w === w || (w === first && x.w < first)));   // earlier runs are kept, but don't change the plan
       target[w] = sum(rs.map(r => r.km)); actual[w] = sum(rs.map(val)) + sum(ex.map(x => x.km));
       longest[w] = Math.max(0, ...rs.map(val), ...ex.map(x => x.km));
@@ -236,7 +237,7 @@ const Plan = (() => {
   }
 
   function stats(c, runs, extras, ran, today) {
-    const due = runs.filter(r => r.date < today || (r.date === today && r.log?.status)), done = due.filter(r => r.log?.status === 'done');
+    const due = runs.filter(r => (r.date < today || (r.date === today && r.log?.status)) && !(r.slot === 'a' && r.log?.status === 'skipped')), done = due.filter(r => r.log?.status === 'done');
     const kmRun = sum(ran.map(x => x.l.km ?? x.r.km));
     const pace = (a, b) => { const x = ran.filter(x => x.d > today - a && x.d <= today - b && x.l.sec && x.l.km && 'ES'.includes(x.r.s[0]) && !x.l.test); return x.length >= 2 ? sum(x.map(y => y.l.sec))/sum(x.map(y => y.l.km)) : null; };
     const shoe = n => (n === 1 ? c.gear.shoeKm : c.gear.fastKm || 0) + sum(ran.filter(x => (x.l.shoe || 1) === n).map(x => x.l.km ?? 0));
@@ -251,7 +252,7 @@ const Plan = (() => {
     const easy = `${rng(...p.E)}/km`;
     r.shoe = g.fast && 'TIMCKHR'.includes(L) && (!g.fastFrom || iso(r.date) >= g.fastFrom) ? 2 : 1;
     r.title = L === 'R' ? c.race : L === 'H' ? 'Half marathon check' : L === 'C' ? '5 km check' : L === 'K' ? '10 km check' :
-      L === 'T' ? `Threshold ${t}` : L === 'I' ? `Intervals ${t}` : L === 'M' ? `${race}, ${t}` : L === 'S' ? `Easy + ${t} strides` : r.slot === 'l' && r.w ? 'Long run, easy' : 'Easy run';
+      L === 'T' ? `Threshold ${t}` : L === 'I' ? `Intervals ${t}` : L === 'M' ? `${race}, ${t}` : L === 'S' ? `Easy + ${t} strides` : r.slot === 'a' ? 'Easy run, optional' : r.slot === 'l' && r.w ? 'Long run, easy' : 'Easy run';
     const need = d => c.target*Math.pow(d/c.dist, 1.06);
     const sure = (c.target - 600)*Math.pow(HALF/c.dist, 1.06) + 30;            // a half this fast still fits the target with the cautious 10 minutes added
     r.pace = L === 'R' ? `First 5 km at ${rng(p.rp + 3, p.rp + 8)}, then ${rng(p.rp - 2, p.rp)}/km` :

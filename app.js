@@ -204,7 +204,7 @@ function drawNext() {
 }
 function drawStats(c) {
   const s = plan.stats, j = plan.judge, nt = plan.nextTest;
-  const st = {none:'', behind:'behind', stretch:'a stretch', on:'on target', ahead:'ahead'}[j.state];
+  const st = {none:'', behind:'behind', stretch:P.hm(c.target) + ' is a stretch', on:'on target', ahead:'ahead'}[j.state];
   const shoes = [[c.gear.shoe, s.shoe1], ...(c.gear.fast ? [[c.gear.fast, s.shoe2]] : [])];
   const tr = s.easyNow && s.easyBefore ? Math.round(s.easyNow - s.easyBefore) : null;
   const row = (n, v, x, id) => `<div><span>${n}</span><div><b class="n"${id ? ` id="${id}"` : ''}>${esc(v)}</b>${x ? `<small>${esc(x)}</small>` : ''}</div></div>`;
@@ -812,10 +812,10 @@ $('settings').addEventListener('change', async e => {
 const REPO = window.CONFIG?.repo || (location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/' + location.pathname.split('/')[1] : '');
 const nap = ms => new Promise(r => setTimeout(r, ms)), uploads = () => ['a','b'].flatMap(w => Object.entries(S[w]).filter(([, l]) => l.src === 'garmin').map(([k]) => w + k));
 const spin = on => { $('sync').setAttribute('aria-busy', on); };
-async function hub(path, body) {
-  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/garmin.yml/${path}`, {method:body ? 'POST' : 'GET', cache:'no-store', headers:{Accept:'application/vnd.github+json', Authorization:'Bearer ' + S.together.github.key}, ...(body && {body:JSON.stringify(body)})});
+async function hub(path, body, method = body ? 'POST' : 'GET') {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/garmin.yml/${path}`, {method, cache:'no-store', headers:{Accept:'application/vnd.github+json', Authorization:'Bearer ' + S.together.github.key}, ...(body && {body:JSON.stringify(body)})});
   if (!r.ok) throw Object.assign(Error('github'), {status:r.status});
-  return body ? null : (await r.json()).workflow_runs?.[0];
+  return method !== 'GET' ? null : (await r.json()).workflow_runs?.[0];
 }
 function askKey(t) { $('gkm').textContent = t; $('gkm').hidden = !t; if (!$('gar').open) $('gar').showModal(); $('gkh').scrollIntoView(); $('gk').focus({preventScroll:true}); }
 async function refresh() {
@@ -825,7 +825,7 @@ async function refresh() {
   const had = new Set(uploads()); spin(true); msg('Checking Garmin…');
   try {
     const last = (await hub('runs?per_page=1'))?.id || 0, end = Date.now() + 240000; let run;
-    await hub('dispatches', {ref:'main'});
+    try { await hub('dispatches', {ref:'main'}); } catch (e) { if (e.status !== 422) throw e; await hub('enable', null, 'PUT'); await hub('dispatches', {ref:'main'}); }   // GitHub pauses the job after 60 days without a change to the repository: wake it up
     do { await nap(4000); try { run = await hub('runs?per_page=1'); } catch (e) { if (e.status) throw e; } } while (!(run?.id > last && run.status === 'completed') && Date.now() < end);   // a short loss of connection is fine
     if (!(run?.id > last && run.status === 'completed')) msg('GitHub is slow right now. New runs will appear by themselves.');
     else if (run.conclusion !== 'success') msg('The Garmin upload failed. Open Actions on GitHub to see why.');
