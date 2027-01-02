@@ -63,9 +63,10 @@ function draw() {
   const at = home ? 'home' : me, left = Math.max(0, P.num(c.date) - today()), days = left === 1 ? 'day' : 'days';
   $('tabs').innerHTML = `<button class="b" data-v="home"${home ? ' aria-current="page"' : ''}><span>Together</span></button>` + ['a','b'].map(p => `<button class="b" data-p="${p}" style="--at:var(--c${p})"${at === p ? ' aria-current="page"' : ''}><i class="dot" style="--c:var(--c${p})"></i><span>${esc(nameOf(p))}</span></button>`).join('');
   $('sub').innerHTML = ['cal', ...(soon || view === 'race' ? ['race'] : []), 'set'].map(v => `<button data-v="${v}" aria-pressed="${view === v}">${{cal:'Training', race:'Race', set:'Settings'}[v]}</button>`).join('');
-  $('sub').setAttribute('aria-label', nameOf(me)); $('sub').hidden = $('race').hidden = home; $('days').hidden = !home;
-  $('title').textContent = home ? c.race : nameOf(me); $('race').textContent = `${left} ${days} to go`;
-  $('left').textContent = left; $('leftl').textContent = days;
+  $('sub').setAttribute('aria-label', nameOf(me)); $('sub').hidden = $('race').hidden = home;
+  const gone = P.num(c.date) < today();
+  $('title').textContent = !home ? nameOf(me) : gone ? c.race : left ? `${left} ${days} to ${c.race}` : `Today: ${c.race}`;
+  $('race').textContent = `${left} ${days} to go`;
   $('cal').hidden = $('low').hidden = view !== 'cal'; $('home').hidden = !home; $('settings').hidden = !dis; $('rday').hidden = view !== 'race'; if (view !== 'race' || !raced) zoomOut(); if (view === 'race') $('big').open ? stale = true : raced ? drawRace(raced) : $('rday').replaceChildren();
   $('show').textContent = `Show ${nameOf(other())}`; $('show').setAttribute('aria-pressed', showBoth);
   drawStats(c); drawEasy(); drawTrend(); $('pulse').hidden = $('easy').hidden && $('trend').hidden; drawNext(); drawBars(); drawOffer(c); drawGrid(); drawWhy();
@@ -77,10 +78,9 @@ let prize = null, setFor = '';
 const badge = m => { const l = Rewards.label(m); return `<div class="med" style="--ring:${ring(m.who)}"><b class="n">${esc(l.big)}</b><span>${esc(l.unit)}</span></div>`; };
 const whose = m => m.who === 'both' ? 'Both' : nameOf(m.who);
 function drawHome() {
-  const Z = prize, t = today(), seg = (p, v, of) => `<i style="--c:var(--c${p});--v:${Math.min(100, v/of*100)}%"></i>`;
-  $('hsum').innerHTML = `<b class="n huge">${Math.round(Z.km.a + Z.km.b)} km</b>`;
-  $('hwho').innerHTML = ['a','b'].map(p => { const r = plans[p].runs.find(r => r.date >= t && !r.log?.status);
-    return `<button class="who" data-who="${p}"><b class="nm"><i class="dot" style="--c:var(--c${p})"></i>${esc(nameOf(p))}</b><b class="n">${Math.round(Z.km[p])} km</b><span>${r ? `${r.date === t ? 'Today' : 'Next ' + DOW[dow(r.date)].slice(0, 3) + (r.date > t + 6 ? ' ' + dm(r.date) : '')}, ${kmf(r.km)} km${isTog(r.date) ? ' together' : ''}` : ''}</span></button>`; }).join('');
+  const Z = prize, seg = (p, v, of) => `<i style="--c:var(--c${p});--v:${Math.min(100, v/of*100)}%"></i>`;
+  $('htot').innerHTML = `<b class="n">${Math.round(Z.km.a + Z.km.b)} km</b><span>run so far</span>`;
+  $('hsum').innerHTML = ['a','b'].map(p => `<button class="who" data-who="${p}"><span class="nm"><i class="dot" style="--c:var(--c${p})"></i>${esc(nameOf(p))}</span><b class="n">${Math.round(Z.km[p])} km</b></button>`).join('');
   const best = w => Z.next.filter(m => m.who === w).sort((x, y) => y.f - x.f)[0];
   const row = m => { const u = m.type === 'km' || m.type === 'long';
     return `<div class="mile"><div class="l"><b>${m.who === 'both' ? '' : `<i class="dot" style="--c:var(--c${m.who})"></i>`}${esc(Rewards.label(m).title)}</b><span>${u ? Math.round(m.v) : m.v} / ${m.t}</span></div><div class="split" aria-hidden="true">${m.who === 'both' ? m.type === 'km' ? seg('a', Z.km.a, m.t) + seg('b', Z.km.b, m.t) : seg('a', m.v/2, m.t) + seg('b', m.v/2, m.t) : seg(m.who, m.v, m.t)}</div></div>`; };
@@ -101,7 +101,7 @@ let routesSeen = 0;
 function drawMap() {
   const G = tracks(), n = G.reduce((k, g) => k + g.t.length, 0); if (n !== routesSeen) { routesSeen = n; mapView = null; }   // a new route always brings the map up
   const mode = mapView || (G.length ? 'routes' : 'days'), t = today();
-  document.querySelectorAll('[data-map]').forEach(b => b.setAttribute('aria-pressed', b.dataset.map === mode));
+  document.querySelectorAll('[data-map]').forEach(b => b.setAttribute('aria-pressed', b.dataset.map === mode)); $('hmaph').textContent = mode === 'days' ? 'Training days' : 'Training routes';
   if (mode === 'days') {
     const by = {}; for (const p of ['a','b']) for (const r of prize.runs[p]) (by[r.date] ??= {a:0, b:0})[p] += r.km;
     const R = ['a','b'].map(p => plans[p].runs), s = Math.min(...R.map(r => r[0].date)), from = s - dow(s), to = Math.max(...R.map(r => r.at(-1).date)), shade = (p, km) => mix(colorOf(p), '#403c39', .4 + .6*Math.min(1, km/20)); let c = '';
@@ -113,8 +113,9 @@ function drawMap() {
   if (!G.length) { $('hmap').innerHTML = '<p class="note" style="margin:0">Routes appear once you upload a TCX file. <button class="link" data-garmin="1">How to</button></p>'; return; }
   const g = G[area % G.length], k = g.t.length;
   $('hmap').innerHTML = `<canvas id="routes" role="img" aria-label="Map of ${k} ${k === 1 ? 'route' : 'routes'}"></canvas>${G.length > 1 ? `<button class="link" data-area="1">Area ${area % G.length + 1} of ${G.length}</button>` : ''}`;
-  const cv = $('routes'), w = cv.clientWidth, h = cv.clientHeight, z = Math.min(3, devicePixelRatio || 1), x = cv.getContext('2d'); if (!w) return; cv.width = w*z; cv.height = h*z; x.scale(z, z);
+  const cv = $('routes'), w = cv.clientWidth, z = Math.min(3, devicePixelRatio || 1), x = cv.getContext('2d'); if (!w) return;
   const pt = g.t.flatMap(q => q.pts), la = pt.map(q => q[0]), lo = pt.map(q => q[1]), ext = a => a.reduce(([m, n], v) => [Math.min(m, v), Math.max(n, v)], [1e9, -1e9]), [a0, a1] = ext(la), [o0, o1] = ext(lo), f = Math.cos((a0 + a1)/2*Math.PI/180);
+  const h = Math.round(Math.max(240, Math.min(cv.clientHeight, w*Math.max(a1 - a0, .004)/Math.max((o1 - o0)*f, .004) + 12))); cv.style.height = h + 'px'; cv.width = w*z; cv.height = h*z; x.scale(z, z);   // no empty bands around wide routes
   const sc = Math.min((w - 12)/Math.max((o1 - o0)*f, .004), (h - 12)/Math.max(a1 - a0, .004)), X = q => w/2 + (q[1] - (o0 + o1)/2)*f*sc, Y = q => h/2 - (q[0] - (a0 + a1)/2)*sc;
   // One layer per runner: repeats build up to that runner's own colour, and only roads both have run turn white.
   const thin = Math.max(.3, 1/Math.cbrt(k));
